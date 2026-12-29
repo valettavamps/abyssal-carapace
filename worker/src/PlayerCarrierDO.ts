@@ -61,7 +61,8 @@ export class PlayerCarrierDO extends DurableObject<Env> {
       return json({ error: "Not found" }, 404);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unknown error";
-      return json({ error: message }, 400);
+      const code = err instanceof Error ? (err as Error & { code?: string }).code : undefined;
+      return json({ error: message, reason: message, code: code ?? null }, 400);
     }
   }
 

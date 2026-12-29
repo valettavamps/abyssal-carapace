@@ -32,6 +32,9 @@ export class OceanWorldDO extends DurableObject<Env> {
       if (request.method === "GET" && url.pathname.endsWith("/fixture")) {
         return json(this.engine.fixture());
       }
+      if (request.method === "GET" && url.pathname.endsWith("/fixture-ac4")) {
+        return json(this.engine.fixtureAc4());
+      }
       return json({ error: "Not found" }, 404);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unknown error";

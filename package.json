@@ -19,7 +19,8 @@
     "build:worker": "npm run build -w worker",
     "dev:worker": "npm run dev -w worker",
     "dev:client": "npm run dev -w client",
-    "preview:client": "npm run preview -w client"
+    "preview:client": "npm run preview -w client",
+    "fixture:ac4-combat": "node scripts/fixture-ac4-combat.mjs"
   },
   "engines": {
     "node": ">=20"

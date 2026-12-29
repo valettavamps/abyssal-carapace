@@ -81,12 +81,14 @@ describe("AC-3 Worker + Durable Object exploration loop", () => {
 
     const twilight = "guest-ac3-warden-low";
     await api(`/api/player/${twilight}/state`);
-    await act(twilight, { type: "setPosition", position: { x: 0, y: 3.4, z: 28 } });
+    await act(twilight, { type: "approach", targetId: "current-home-reef-sunlit-channel-home-reef" });
+    await act(twilight, { type: "tick", ticks: 8 });
     await act(twilight, { type: "jumpCurrent", toZoneId: "sunlit-channel" });
     await act(twilight, { type: "tick", ticks: 20 });
     let { body } = await api(`/api/player/${twilight}/state`);
     if ((body as PlayerSnapshot).zoneId === "sunlit-channel") {
-      await act(twilight, { type: "setPosition", position: { x: 6, y: 3.8, z: 30 } });
+      await act(twilight, { type: "approach", targetId: "current-sunlit-channel-twilight-shelf-sunlit-channel" });
+      await act(twilight, { type: "tick", ticks: 10 });
       await act(twilight, { type: "jumpCurrent", toZoneId: "twilight-shelf" });
       await act(twilight, { type: "tick", ticks: 24 });
     }

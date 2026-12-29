@@ -94,3 +94,8 @@ button.amber { border-color: rgba(240,164,58,0.5); }
 .pill { display: inline-block; padding: 1px 6px; border-radius: 99px; border: 1px solid var(--line); font-size: 11px; }
 .traits { display: flex; gap: 6px; font-size: 11px; color: var(--muted); }
 .error { color: #ff8b7a; }
+.combat-log { max-height: 180px; overflow: auto; }
+.combat-row[data-kind="guard_absorb"] span:first-child,
+.combat-row[data-kind="shield_gate"] span:first-child { color: var(--cyan); }
+.combat-row[data-kind="defeat"] span:first-child { color: #ff8b7a; }
+#defeat-choice { border-color: rgba(240, 164, 58, 0.55); }

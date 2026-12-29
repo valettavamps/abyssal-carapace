@@ -9,6 +9,11 @@ export interface WorldSocialState {
   guilds: Guild[];
   guildBookmarks: import("./exploration.js").Bookmark[];
   wardenLog: WardenEvent[];
+  combatants: Record<string, import("./combat.js").Combatant>;
+  combatLog: import("./combat.js").CombatLogEntry[];
+  wrecks: import("./combat.js").LootWreck[];
+  lastCombatTickAt: number;
+  combatTick: number;
 }
 
 export interface WardenEvent {
@@ -21,7 +26,33 @@ export interface WardenEvent {
 }
 
 export function emptyWorldSocial(): WorldSocialState {
-  return { guilds: [], guildBookmarks: [], wardenLog: [] };
+  return {
+    guilds: [],
+    guildBookmarks: [],
+    wardenLog: [],
+    combatants: {},
+    combatLog: [],
+    wrecks: [],
+    lastCombatTickAt: 0,
+    combatTick: 0,
+  };
+}
+
+export function normalizeWorld(state: WorldSocialState | null | undefined): WorldSocialState {
+  const base = emptyWorldSocial();
+  if (!state) return base;
+  return {
+    ...base,
+    ...state,
+    guilds: state.guilds ?? [],
+    guildBookmarks: state.guildBookmarks ?? [],
+    wardenLog: state.wardenLog ?? [],
+    combatants: state.combatants ?? {},
+    combatLog: state.combatLog ?? [],
+    wrecks: state.wrecks ?? [],
+    lastCombatTickAt: state.lastCombatTickAt ?? 0,
+    combatTick: state.combatTick ?? 0,
+  };
 }
 
 export function createGuild(state: WorldSocialState, guildId: string, name: string, founderId: string, now: number): WorldSocialState {

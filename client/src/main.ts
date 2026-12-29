@@ -1,5 +1,5 @@
 import "./style.css";
-import { fetchState, getOrCreatePlayerId, sendAction } from "./api.js";
+import { fetchState, getOrCreatePlayerId, sendAction, syncSeq } from "./api.js";
 import { UnderwaterScene } from "./scene.js";
 import { renderContextMenu, renderHud, renderLeft, renderRight, renderZoneMap } from "./ui.js";
 import type { GameAction, PlayerSnapshot, QualityLevel } from "@abyssal/shared";
@@ -31,6 +31,7 @@ let lastPaintKey = "";
 
 async function refresh(): Promise<void> {
   snapshot = await fetchState(playerId);
+  syncSeq(snapshot.combat?.lastSeq);
   scene.applySnapshot(snapshot);
 }
 
@@ -75,6 +76,13 @@ function paintKey(next: PlayerSnapshot | null): string {
     next.hatchery.pilots.length,
     next.personalBookmarks?.length ?? 0,
     next.guildBookmarks?.length ?? 0,
+    next.combat?.hull ?? 0,
+    next.combat?.shield ?? 0,
+    next.combat?.cracked ?? false,
+    next.combat?.awaitingChoice ?? false,
+    next.combatLog?.length ?? 0,
+    next.nearby?.map((entry) => entry.id).join(",") ?? "",
+    next.wrecks?.map((wreck) => wreck.id).join(",") ?? "",
   ].join("|");
 }
 
@@ -242,7 +250,7 @@ window.__ABYSSAL__ = {
       getQuality: () => scene.getQuality(),
       getDetectedQuality: () => scene.getDetectedQuality(),
       frameShot: (shot) => {
-        document.body.classList.toggle("capture-clean", shot !== "ui" && shot !== "map" && shot !== "overview" && shot !== "anomaly");
+        document.body.classList.toggle("capture-clean", shot !== "ui" && shot !== "map" && shot !== "overview" && shot !== "anomaly" && shot !== "combat" && shot !== "guard" && shot !== "wreck" && shot !== "nest");
         document.body.classList.toggle("capture-map", shot === "map");
         scene.frameShot(shot);
       },
