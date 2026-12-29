@@ -79,17 +79,31 @@ export function isQualityLevel(value: string | null | undefined): value is Quali
   return value === "low" || value === "medium" || value === "high";
 }
 
+export function isSoftwareRenderer(renderer: string | null | undefined): boolean {
+  const value = (renderer ?? "").toLowerCase();
+  return (
+    value.includes("swiftshader") ||
+    value.includes("llvmpipe") ||
+    value.includes("softpipe") ||
+    value.includes("software") ||
+    value.includes("microsoft basic render driver")
+  );
+}
+
+export function antialiasForRenderer(
+  renderer: string | null | undefined,
+  options: { majorPerformanceCaveat?: boolean } = {},
+): boolean {
+  if (options.majorPerformanceCaveat) return false;
+  return !isSoftwareRenderer(renderer);
+}
+
 export function detectQuality(input: QualityDetectInput = {}): QualityLevel {
   const renderer = (input.renderer ?? "").toLowerCase();
   const cores = input.hardwareConcurrency ?? 0;
   const fps = input.probeFps;
 
-  if (
-    renderer.includes("swiftshader") ||
-    renderer.includes("llvmpipe") ||
-    renderer.includes("softpipe") ||
-    renderer.includes("software")
-  ) {
+  if (isSoftwareRenderer(input.renderer)) {
     return "low";
   }
   if (fps != null && fps < 30) return "low";

@@ -148,6 +148,8 @@ declare global {
         pixelRatio: number;
         bufferWidth: number;
         bufferHeight: number;
+        antialias: boolean;
+        samples: number;
       };
       frameForCapture: () => void;
       getLoadedModels: () => string[];
@@ -175,6 +177,8 @@ window.__ABYSSAL__ = {
         pixelRatio: scene.pixelRatio,
         bufferWidth: scene.renderer.domElement.width,
         bufferHeight: scene.renderer.domElement.height,
+        antialias: scene.antialias,
+        samples: scene.renderer.getContext().getParameter(scene.renderer.getContext().SAMPLES) as number,
       }),
       frameForCapture: () => scene.frameForCapture(),
       getLoadedModels: () => [...scene.loadedModels],

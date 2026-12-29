@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { QUALITY_PRESETS, detectQuality, resolveQuality } from "../src/index.js";
+import { QUALITY_PRESETS, antialiasForRenderer, detectQuality, resolveQuality } from "../src/index.js";
 
 describe("graphics quality presets and auto-detect", () => {
   it("defines Low / Medium / High with increasing visual cost", () => {
@@ -31,5 +31,16 @@ describe("graphics quality presets and auto-detect", () => {
     expect(detectQuality({ hardwareConcurrency: 16, renderer: "NVIDIA GeForce", probeFps: 22 })).toBe("low");
     expect(resolveQuality("high", "low")).toBe("high");
     expect(resolveQuality(null, "low")).toBe("low");
+  });
+
+  it("turns antialias off for software renderers and on for typical GPUs", () => {
+    expect(antialiasForRenderer("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 16.0.0)), SwiftShader driver)")).toBe(false);
+    expect(antialiasForRenderer("llvmpipe (LLVM 15.0.7, 256 bits)")).toBe(false);
+    expect(antialiasForRenderer("ANGLE (Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT2), OpenGL 4.6)")).toBe(true);
+    expect(antialiasForRenderer("ANGLE (AMD, AMD Radeon RX 6800 XT Direct3D11 vs_5_0 ps_5_0, D3D11)")).toBe(true);
+    expect(antialiasForRenderer("ANGLE (NVIDIA, NVIDIA GeForce RTX 3080 Direct3D11 vs_5_0 ps_5_0, D3D11)")).toBe(true);
+    expect(antialiasForRenderer("ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)")).toBe(true);
+    expect(antialiasForRenderer("Microsoft Basic Render Driver")).toBe(false);
+    expect(antialiasForRenderer("ANGLE (NVIDIA, NVIDIA GeForce RTX 3080)", { majorPerformanceCaveat: true })).toBe(false);
   });
 });

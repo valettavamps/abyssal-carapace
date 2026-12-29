@@ -22,6 +22,7 @@ import {
   type QualityLevel,
   type QualityPreset,
 } from "@abyssal/shared";
+import { probeGraphics } from "./gl-probe.js";
 import {
   applyShellCaustics,
   buildCausticSeabed,
@@ -120,6 +121,7 @@ export class UnderwaterScene {
   triangles = 0;
   renderPasses = 0;
   pixelRatio = 1;
+  readonly antialias: boolean;
 
   private maxAnisotropy = 1;
   private carrierVisual: THREE.Object3D | null = null;
@@ -175,9 +177,11 @@ export class UnderwaterScene {
   private readonly upAxis = new THREE.Vector3(0, 1, 0);
 
   constructor(private readonly canvas: HTMLCanvasElement) {
+    const graphics = probeGraphics();
+    this.antialias = graphics.antialias;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: this.antialias,
       alpha: false,
       powerPreference: "high-performance",
     });
