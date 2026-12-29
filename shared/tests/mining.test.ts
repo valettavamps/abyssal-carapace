@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyAction, cargoCapacity, createPlayer } from "../src/index.js";
+import { applyAction, cargoCapacity, createPlayer, toGameplayStats } from "../src/index.js";
 
 describe("coral-reef mining", () => {
   it("harvests ore over elapsed server time up to cargo capacity", () => {
@@ -9,7 +9,7 @@ describe("coral-reef mining", () => {
     expect(player.mining.active).toBe(true);
     player = applyAction(player, { type: "setPosition", position: player.position }, 4000);
     expect(player.coralOre).toBeGreaterThan(5);
-    const cap = cargoCapacity(player);
+    const cap = cargoCapacity(toGameplayStats(player));
     player = applyAction(player, { type: "setPosition", position: player.position }, 1_000_000);
     expect(player.coralOre).toBe(cap);
     expect(player.mining.active).toBe(false);

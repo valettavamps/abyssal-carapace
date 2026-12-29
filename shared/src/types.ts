@@ -116,6 +116,7 @@ export interface PlayerState {
   aggression: import("./security.js").AggressionState | null;
   lastFastTravelHome: { x: number; y: number; z: number } | null;
   combat: import("./combat.js").PlayerCombatState;
+  cosmetics: import("./cosmetics.js").CosmeticLoadout;
 }
 
 export interface DerivedStats {
@@ -208,7 +209,9 @@ export type ActionType =
   | "lootWreck"
   | "repairShell"
   | "hatchBackup"
-  | "commandDrone";
+  | "commandDrone"
+  | "grantSkin"
+  | "unequipSkin";
 
 export interface GameAction {
   type: ActionType;
@@ -243,4 +246,9 @@ export interface GameAction {
   volley?: "standard" | "heavy";
   wreckId?: string;
   droneId?: string;
+  skinId?: string;
+  slot?: import("./cosmetics.js").SkinSlot;
+  color?: string;
+  patternId?: string;
+  skin?: unknown;
 }

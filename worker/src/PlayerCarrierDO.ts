@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import type { GameAction, WorldSocialState } from "@abyssal/shared";
+import { isLocalGrantHost, type GameAction, type WorldSocialState } from "@abyssal/shared";
 import { PlayerCarrierEngine } from "./engine.js";
 import type { Env } from "./env.js";
 
@@ -54,7 +54,9 @@ export class PlayerCarrierDO extends DurableObject<Env> {
 
       if (request.method === "POST" && url.pathname.endsWith("/action")) {
         const action = (await request.json()) as GameAction;
-        const snapshot = await this.engine.act(playerId, action);
+        const snapshot = await this.engine.act(playerId, action, {
+          allowCosmeticGrant: isLocalGrantHost(url.hostname),
+        });
         return json(snapshot);
       }
 

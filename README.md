@@ -1,6 +1,6 @@
 # Coratide
 
-Browser-hosted 3D underwater carrier game. Gate 1 (`AC-1` + `AC-2`) shipped the carrier scene and persisted core loop. Gate 2 PR A (`AC-3`) adds the shore-to-depth 9-zone ocean, Home Reef, currents, stations, sonar overview, recon exploration, and bookmarks. Gate 2 PR B (`AC-4`) adds 1-second combat, cracked-shell defeat, loot, repair, and packet validation. Gate 2 PR C (`AC-5`) adds guilds and Dark Water outpost stations. Gate 2 PR B (`AC-4`) adds 1-second authoritative drone-first PvP/PvE, Carapace Shield gating, Cracked-Shell full loot, repair bills, and buried-egg backup hatches.
+Browser-hosted 3D underwater carrier game. Gate 1 (`AC-1` + `AC-2`) shipped the carrier scene and persisted core loop. Gate 2 (`AC-3`–`AC-5`) adds the 9-zone ocean, combat, guilds, and Dark Water outposts. Gate 3 (`AC-6`) keeps the core loop wallet-free: cosmetic skins are visual-only and stored apart from gameplay stats.
 
 ## Layout
 
@@ -40,6 +40,7 @@ npm run typecheck
 npm test
 npm run build
 npm run fixture:ac4-combat
+npm run fixture:ac6-zero-p2w
 ```
 
 Training times are real-time and server-timestamp driven. Gate 1 uses accelerated Level I–V durations so offline queue progress is observable in a short session.

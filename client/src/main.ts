@@ -85,6 +85,7 @@ function paintKey(next: PlayerSnapshot | null): string {
     next.guild?.chat.length ?? 0,
     next.outposts?.map((outpost) => `${outpost.id}:${outpost.hull}`).join(",") ?? "",
     next.vulnerability?.open ?? false,
+    JSON.stringify(next.cosmetics ?? {}),
   ].join("|");
 }
 
@@ -114,7 +115,7 @@ function paintCombat(): void {
 
 function paint(): void {
   renderHud(hud, snapshot, scene.fps);
-  if (snapshot) brandZone.textContent = `${snapshot.zone.name} · Gate 2`;
+  if (snapshot) brandZone.textContent = `${snapshot.zone.name} · Gate 3 · no wallet`;
   const key = paintKey(snapshot);
   if (key !== lastPaintKey) {
     renderLeft(left, snapshot, { act, onLandmarkMenu: openMenu });
@@ -279,7 +280,8 @@ window.__ABYSSAL__ = {
       getQuality: () => scene.getQuality(),
       getDetectedQuality: () => scene.getDetectedQuality(),
       frameShot: (shot) => {
-        document.body.classList.toggle("capture-clean", shot !== "ui" && shot !== "map" && shot !== "overview" && shot !== "anomaly" && shot !== "combat" && shot !== "guard" && shot !== "wreck" && shot !== "nest" && shot !== "guild" && shot !== "outpost");
+        document.body.classList.toggle("capture-clean", shot !== "ui" && shot !== "map" && shot !== "overview" && shot !== "anomaly" && shot !== "combat" && shot !== "guard" && shot !== "wreck" && shot !== "nest" && shot !== "guild" && shot !== "outpost" && shot !== "ac6-loop");
+        document.body.classList.toggle("ac6-compare", shot === "ac6-compare");
         document.body.classList.toggle("capture-map", shot === "map");
         scene.frameShot(shot);
       },

@@ -12,6 +12,7 @@ import {
   SPEED_PENALTY_PER_POD,
 } from "./constants.js";
 import { currentLevel, isTreeInjected } from "./skills.js";
+import { toGameplayStats, type GameplayStatView } from "./gameplay.js";
 import type { BayFitting, BaySlot, DerivedStats, PlayerState } from "./types.js";
 
 export function defaultBays(): BaySlot[] {
@@ -38,41 +39,50 @@ export function cargoPodCount(bays: BaySlot[]): number {
   return bays.filter((b) => b.fitting === "cargo_pod").length;
 }
 
-export function cargoCapacity(state: PlayerState): number {
-  const hauling = currentLevel(state.skills, "cargo_hold_expansion");
-  const podsSkill = currentLevel(state.skills, "external_pod_fitting");
+export function cargoCapacity(stats: GameplayStatView): number {
+  const hauling = currentLevel(stats.skills, "cargo_hold_expansion");
+  const podsSkill = currentLevel(stats.skills, "external_pod_fitting");
   return (
     BASE_CARGO_CAPACITY +
     hauling * CARGO_PER_HAULING_LEVEL +
     podsSkill * CARGO_PER_POD_FITTING_LEVEL +
-    cargoPodCount(state.bays) * CARGO_POD_CAPACITY
+    cargoPodCount([...stats.bays]) * CARGO_POD_CAPACITY
   );
 }
 
-export function carrierSpeed(state: PlayerState): number {
-  const capacity = cargoCapacity(state);
-  const used = Math.min(state.coralOre, capacity);
+export function carrierSpeed(stats: GameplayStatView): number {
+  const capacity = cargoCapacity(stats);
+  const used = Math.min(stats.coralOre, capacity);
   const loadRatio = capacity <= 0 ? 0 : used / capacity;
-  const pods = cargoPodCount(state.bays);
+  const pods = cargoPodCount([...stats.bays]);
   const raw = (BASE_SPEED - pods * SPEED_PENALTY_PER_POD) * (1 - LOAD_SPEED_FACTOR * loadRatio);
   return Math.max(MIN_SPEED, Math.round(raw * 100) / 100);
 }
 
-export function deriveStats(state: PlayerState, miningRate: number): DerivedStats {
-  const capacity = cargoCapacity(state);
-  const used = Math.min(state.coralOre, capacity);
+export function deriveStats(stats: GameplayStatView, miningRate: number): DerivedStats {
+  const capacity = cargoCapacity(stats);
+  const used = Math.min(stats.coralOre, capacity);
+  const active = Object.values(stats.droneStatuses).filter((status) => status !== "docked").length;
   return {
     cargoCapacity: capacity,
     cargoUsed: used,
     cargoFree: Math.max(0, capacity - used),
     loadRatio: capacity <= 0 ? 0 : used / capacity,
-    speed: carrierSpeed(state),
-    droneBayCount: droneBayCount(state.bays),
-    cargoPodCount: cargoPodCount(state.bays),
-    droneWingCap: droneWingCap(currentLevel(state.skills, "drone_operation")),
-    activeDroneCount: activeDroneCount(state),
+    speed: carrierSpeed(stats),
+    droneBayCount: droneBayCount([...stats.bays]),
+    cargoPodCount: cargoPodCount([...stats.bays]),
+    droneWingCap: droneWingCap(currentLevel(stats.skills, "drone_operation")),
+    activeDroneCount: active,
     miningRate,
   };
+}
+
+export function cargoCapacityOf(player: PlayerState): number {
+  return cargoCapacity(toGameplayStats(player));
+}
+
+export function carrierSpeedOf(player: PlayerState): number {
+  return carrierSpeed(toGameplayStats(player));
 }
 
 export function canFitBay(state: PlayerState, bayIndex: number, fitting: BayFitting): string | null {
@@ -96,7 +106,7 @@ export function fitBay(state: PlayerState, bayIndex: number, fitting: BayFitting
   const reason = canFitBay(state, bayIndex, fitting);
   if (reason) throw new Error(reason);
   const bays = state.bays.map((b) => (b.index === bayIndex ? { ...b, fitting } : b));
-  const capacity = cargoCapacity({ ...state, bays });
+  const capacity = cargoCapacity(toGameplayStats({ ...state, bays }));
   const coralOre = Math.min(state.coralOre, capacity);
   return { ...state, bays, coralOre };
 }

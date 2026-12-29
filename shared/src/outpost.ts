@@ -1,7 +1,7 @@
 import { DRONE_ROLES, type PlayerState } from "./types.js";
 import { DOCK_RANGE, ZONES, distance, zoneById, type Vec3 } from "./world.js";
 import { guildForPlayer, type WorldSocialState } from "./guild.js";
-import { maxHullFor, maxShieldFor, type CombatWorld, type Combatant, type LootWreck } from "./combat.js";
+import { maxHullOf, maxShieldOf, type CombatWorld, type Combatant, type LootWreck } from "./combat.js";
 import { injectClock } from "./vulnerability.js";
 
 export {
@@ -154,8 +154,8 @@ export function repairAtOutpost(world: WorldSocialState, player: PlayerState, no
   if (player.combat.cracked || player.combat.awaitingChoice) {
     throw new Error("Cracked shells still need the Home Reef nesting beach");
   }
-  const maxHull = maxHullFor(player);
-  const maxShield = maxShieldFor(player);
+  const maxHull = maxHullOf(player);
+  const maxShield = maxShieldOf(player);
   return {
     ...player,
     combat: {
@@ -175,7 +175,7 @@ export function rearmAtOutpost(world: WorldSocialState, player: PlayerState, now
   for (const role of DRONE_ROLES) {
     drones[role] = { ...drones[role], status: "docked" };
   }
-  const maxShield = maxShieldFor(player);
+  const maxShield = maxShieldOf(player);
   return {
     ...player,
     drones,

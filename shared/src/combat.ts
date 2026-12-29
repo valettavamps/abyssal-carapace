@@ -1,4 +1,5 @@
 import { currentLevel } from "./skills.js";
+import { toGameplayStats, type GameplayStatView } from "./gameplay.js";
 import { DRONE_ROLES, type BaySlot, type DroneRole, type PlayerState } from "./types.js";
 import { HOME_ZONE_ID, TICK_MS, distance, zoneById, type Vec3 } from "./world.js";
 import { homeRespawnPoint } from "./home.js";
@@ -110,17 +111,25 @@ export interface PlayerCombatState {
   lastDefeatLoot: LootItem[];
 }
 
-export function maxHullFor(player: PlayerState): number {
-  return BASE_HULL + currentLevel(player.skills, "hull_armor_reinforcement") * 40;
+export function maxHullFor(stats: GameplayStatView): number {
+  return BASE_HULL + currentLevel(stats.skills, "hull_armor_reinforcement") * 40;
 }
 
-export function maxShieldFor(player: PlayerState): number {
-  return BASE_SHIELD + currentLevel(player.skills, "carapace_shield_operation") * 50;
+export function maxShieldFor(stats: GameplayStatView): number {
+  return BASE_SHIELD + currentLevel(stats.skills, "carapace_shield_operation") * 50;
+}
+
+export function maxHullOf(player: PlayerState): number {
+  return maxHullFor(toGameplayStats(player));
+}
+
+export function maxShieldOf(player: PlayerState): number {
+  return maxShieldFor(toGameplayStats(player));
 }
 
 export function defaultCombatState(player?: PlayerState): PlayerCombatState {
-  const maxHull = player ? maxHullFor(player) : BASE_HULL;
-  const maxShield = player ? maxShieldFor(player) : BASE_SHIELD;
+  const maxHull = player ? maxHullOf(player) : BASE_HULL;
+  const maxShield = player ? maxShieldOf(player) : BASE_SHIELD;
   return {
     hull: maxHull,
     maxHull,
@@ -660,8 +669,8 @@ export function repairCrackedShell(player: PlayerState, now: number): PlayerStat
   if (!combat.cracked && !combat.awaitingChoice) throw new Error("No cracked shell to repair");
   if (player.zoneId !== HOME_ZONE_ID) throw new Error("Repair the cracked shell on the Home Reef nesting beach");
   if (player.credits < REPAIR_BILL) throw new Error("Not enough credits for the repair bill");
-  const maxHull = maxHullFor(player);
-  const maxShield = maxShieldFor(player);
+  const maxHull = maxHullOf(player);
+  const maxShield = maxShieldOf(player);
   return {
     ...player,
     credits: player.credits - REPAIR_BILL,
@@ -691,8 +700,8 @@ export function hatchBackupShell(player: PlayerState, now: number): PlayerState 
   if (player.zoneId !== HOME_ZONE_ID) throw new Error("Backup eggs are buried on the Home Reef nesting beach");
   const egg = player.eggSlots.find((slot) => slot.buried);
   if (!egg) throw new Error("No buried backup-shell egg left");
-  const maxHull = maxHullFor(player);
-  const maxShield = maxShieldFor(player);
+  const maxHull = maxHullOf(player);
+  const maxShield = maxShieldOf(player);
   return {
     ...player,
     eggSlots: player.eggSlots.map((slot) => (slot.index === egg.index ? { ...slot, buried: false } : slot)),
