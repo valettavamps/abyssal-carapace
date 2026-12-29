@@ -31,8 +31,8 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
     caustics: false,
     clearcoat: false,
     marineSnow: 0,
-    trailSegments: 8,
-    bubbleParticles: 0,
+    trailSegments: 10,
+    bubbleParticles: 20,
     godRays: 0,
   },
   medium: {
@@ -48,7 +48,7 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
     clearcoat: true,
     marineSnow: 280,
     trailSegments: 14,
-    bubbleParticles: 96,
+    bubbleParticles: 48,
     godRays: 4,
   },
   high: {
@@ -63,8 +63,8 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
     caustics: true,
     clearcoat: true,
     marineSnow: 520,
-    trailSegments: 18,
-    bubbleParticles: 180,
+    trailSegments: 16,
+    bubbleParticles: 96,
     godRays: 6,
   },
 };

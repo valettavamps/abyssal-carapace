@@ -266,16 +266,19 @@ export class UnderwaterScene {
         const mesh = obj as THREE.Mesh;
         if (!mesh.isMesh) return;
         const current = mesh.material as THREE.MeshLambertMaterial;
-        if (this.quality === "low" && !(current instanceof THREE.MeshBasicMaterial)) {
-          mesh.userData.reefLambert = current;
-          mesh.material = new THREE.MeshBasicMaterial({ color: current.color });
-        } else if (this.quality !== "low" && mesh.userData.reefLambert) {
-          mesh.material = mesh.userData.reefLambert;
+        if (this.quality === "low" && current instanceof THREE.MeshLambertMaterial) {
+          current.emissiveIntensity = 0;
         }
       });
     }
     this.snow.visible = this.preset.marineSnow > 0 && this.quality !== "low";
+    this.bubbles.visible = this.preset.bubbleParticles > 0;
     this.current.visible = true;
+    const currentMat = this.current.material as THREE.MeshLambertMaterial;
+    currentMat.transparent = this.quality !== "low";
+    currentMat.opacity = this.quality === "low" ? 1 : 0.86;
+    currentMat.depthWrite = this.quality === "low";
+    currentMat.needsUpdate = true;
     const contact = this.carrier.getObjectByName("contact-shadow");
     if (contact) contact.visible = true;
     (this.causticSeabed.material as THREE.MeshBasicMaterial).opacity = level === "low" ? 0.28 : 0.34;
@@ -581,6 +584,7 @@ export class UnderwaterScene {
     const geo = new THREE.BufferGeometry();
     const verts = new Float32Array(segments * 2 * 3);
     const colors = new Float32Array(segments * 2 * 3);
+    const uvs = new Float32Array(segments * 2 * 2);
     const indices: number[] = [];
     for (let i = 0; i < segments - 1; i++) {
       const a = i * 2;
@@ -588,16 +592,38 @@ export class UnderwaterScene {
     }
     geo.setAttribute("position", new THREE.BufferAttribute(verts, 3));
     geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
     geo.setIndex(indices);
     const mesh = new THREE.Mesh(
       geo,
-      new THREE.MeshBasicMaterial({
-        vertexColors: true,
+      new THREE.ShaderMaterial({
         transparent: true,
-        opacity: 0.95,
-        blending: THREE.AdditiveBlending,
         depthWrite: false,
+        blending: THREE.NormalBlending,
         side: THREE.DoubleSide,
+        uniforms: { uOpacity: { value: 0.42 } },
+        vertexShader: `
+          varying vec2 vUv;
+          varying vec3 vColor;
+          void main() {
+            vUv = uv;
+            vColor = color;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float uOpacity;
+          varying vec2 vUv;
+          varying vec3 vColor;
+          void main() {
+            float edge = smoothstep(0.0, 0.45, vUv.y) * smoothstep(1.0, 0.55, vUv.y);
+            float tail = pow(clamp(1.0 - vUv.x, 0.0, 1.0), 2.6);
+            float alpha = edge * tail * uOpacity;
+            if (alpha < 0.02) discard;
+            gl_FragColor = vec4(vColor, alpha);
+          }
+        `,
+        vertexColors: true,
       }),
     );
     mesh.frustumCulled = false;
@@ -717,6 +743,7 @@ export class UnderwaterScene {
     const geo = drone.trail.geometry;
     const verts = geo.getAttribute("position") as THREE.BufferAttribute;
     const colors = geo.getAttribute("color") as THREE.BufferAttribute;
+    const uvs = geo.getAttribute("uv") as THREE.BufferAttribute;
     for (let i = 0; i < segments; i++) {
       const px = positions[i * 3]!;
       const py = positions[i * 3 + 1]!;
@@ -728,15 +755,19 @@ export class UnderwaterScene {
       if (this.trailDir.lengthSq() < 1e-6) this.trailDir.set(0, 0, 1);
       this.trailDir.normalize();
       this.trailSide.crossVectors(this.trailDir, this.upAxis).normalize();
-      const width = 0.52 * (1 - i / segments) + 0.14;
+      const along = segments <= 1 ? 0 : i / (segments - 1);
+      const width = 0.008 + (1 - along) * 0.034;
       verts.setXYZ(i * 2, px + this.trailSide.x * width, py + 0.02, pz + this.trailSide.z * width);
       verts.setXYZ(i * 2 + 1, px - this.trailSide.x * width, py + 0.02, pz - this.trailSide.z * width);
-      const fade = 0.28 + (1 - i / segments) * 0.72;
+      uvs.setXY(i * 2, along, 0);
+      uvs.setXY(i * 2 + 1, along, 1);
+      const fade = 0.35 + (1 - along) * 0.65;
       colors.setXYZ(i * 2, drone.glowColor.r * fade, drone.glowColor.g * fade, drone.glowColor.b * fade);
       colors.setXYZ(i * 2 + 1, drone.glowColor.r * fade, drone.glowColor.g * fade, drone.glowColor.b * fade);
     }
     verts.needsUpdate = true;
     colors.needsUpdate = true;
+    uvs.needsUpdate = true;
     geo.setDrawRange(0, Math.max(0, (segments - 1) * 6));
     drone.trail.visible = true;
   }
@@ -885,7 +916,7 @@ export class UnderwaterScene {
       new THREE.PointsMaterial({
         map: this.sprite,
         color: 0x9af6ff,
-        size: 0.18,
+        size: 0.16,
         transparent: true,
         opacity: 0.78,
         blending: THREE.AdditiveBlending,
@@ -911,7 +942,7 @@ export class UnderwaterScene {
         emissive: 0x2ad8f0,
         emissiveIntensity: 1.15,
         transparent: true,
-        opacity: 0.86,
+        opacity: 0.72,
       }),
     );
     this.scene.add(mesh);

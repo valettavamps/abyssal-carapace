@@ -17,7 +17,10 @@ describe("graphics quality presets and auto-detect", () => {
     expect(QUALITY_PRESETS.high.ambientOcclusion).toBe(true);
     expect(QUALITY_PRESETS.high.shadows).toBe(true);
     expect(QUALITY_PRESETS.low.bubbleParticles).toBeLessThanOrEqual(QUALITY_PRESETS.high.bubbleParticles);
-    expect(QUALITY_PRESETS.high.bubbleParticles).toBeGreaterThanOrEqual(160);
+    expect(QUALITY_PRESETS.low.bubbleParticles).toBeGreaterThan(0);
+    expect(QUALITY_PRESETS.low.bubbleParticles).toBeLessThan(QUALITY_PRESETS.medium.bubbleParticles);
+    expect(QUALITY_PRESETS.high.bubbleParticles).toBeGreaterThanOrEqual(96);
+    expect(QUALITY_PRESETS.high.trailSegments).toBeLessThanOrEqual(16);
   });
 
   it("falls back to Low on software renderers and Medium when detection data is missing", () => {
