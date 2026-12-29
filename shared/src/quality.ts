@@ -1,0 +1,100 @@
+export const QUALITY_LEVELS = ["low", "medium", "high"] as const;
+export type QualityLevel = (typeof QUALITY_LEVELS)[number];
+
+export interface QualityPreset {
+  level: QualityLevel;
+  pixelRatioCap: number;
+  shadows: boolean;
+  bloom: boolean;
+  ambientOcclusion: boolean;
+  colorGrade: boolean;
+  vignette: boolean;
+  caustics: boolean;
+  clearcoat: boolean;
+  marineSnow: number;
+  trailSegments: number;
+  bubbleParticles: number;
+  godRays: number;
+}
+
+export const QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
+  low: {
+    level: "low",
+    pixelRatioCap: 0.38,
+    shadows: false,
+    bloom: false,
+    ambientOcclusion: false,
+    colorGrade: false,
+    vignette: true,
+    caustics: false,
+    clearcoat: false,
+    marineSnow: 120,
+    trailSegments: 8,
+    bubbleParticles: 40,
+    godRays: 2,
+  },
+  medium: {
+    level: "medium",
+    pixelRatioCap: 1.5,
+    shadows: true,
+    bloom: true,
+    ambientOcclusion: false,
+    colorGrade: true,
+    vignette: true,
+    caustics: true,
+    clearcoat: true,
+    marineSnow: 260,
+    trailSegments: 12,
+    bubbleParticles: 80,
+    godRays: 4,
+  },
+  high: {
+    level: "high",
+    pixelRatioCap: 2,
+    shadows: true,
+    bloom: true,
+    ambientOcclusion: true,
+    colorGrade: true,
+    vignette: true,
+    caustics: true,
+    clearcoat: true,
+    marineSnow: 480,
+    trailSegments: 16,
+    bubbleParticles: 160,
+    godRays: 5,
+  },
+};
+
+export interface QualityDetectInput {
+  renderer?: string;
+  hardwareConcurrency?: number;
+  probeFps?: number;
+}
+
+export function isQualityLevel(value: string | null | undefined): value is QualityLevel {
+  return value === "low" || value === "medium" || value === "high";
+}
+
+export function detectQuality(input: QualityDetectInput = {}): QualityLevel {
+  const renderer = (input.renderer ?? "").toLowerCase();
+  const cores = input.hardwareConcurrency ?? 0;
+  const fps = input.probeFps;
+
+  if (
+    renderer.includes("swiftshader") ||
+    renderer.includes("llvmpipe") ||
+    renderer.includes("softpipe") ||
+    renderer.includes("software")
+  ) {
+    return "low";
+  }
+  if (fps != null && fps < 30) return "low";
+  if (fps != null && fps < 50) return "medium";
+  if (cores > 0 && cores <= 4) return "medium";
+  if (!renderer && cores <= 0 && fps == null) return "medium";
+  return "high";
+}
+
+export function resolveQuality(saved: string | null | undefined, detected: QualityLevel): QualityLevel {
+  return isQualityLevel(saved) ? saved : detected;
+}

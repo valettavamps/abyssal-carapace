@@ -76,6 +76,7 @@ export interface DroneState {
   role: DroneRole;
   status: DroneStatus;
   assignedPilotId: string | null;
+  glow: import("./glow.js").DroneGlow;
 }
 
 export interface MiningState {
@@ -113,6 +114,8 @@ export interface DerivedStats {
   speed: number;
   droneBayCount: number;
   cargoPodCount: number;
+  droneWingCap: number;
+  activeDroneCount: number;
   miningRate: number;
 }
 

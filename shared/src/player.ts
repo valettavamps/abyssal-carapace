@@ -1,4 +1,4 @@
-import { droneBayCount, defaultBays, deriveStats, fitBay } from "./bays.js";
+import { activeDroneCount, droneBayCount, droneWingCap, defaultBays, deriveStats, fitBay } from "./bays.js";
 import {
   MANUAL_PRICE,
   ORE_SELL_PRICE,
@@ -12,6 +12,7 @@ import { randomSeed } from "./rng.js";
 import {
   activeTraining,
   advanceSkillQueue,
+  currentLevel,
   emptySkillState,
   enqueueSkill,
   injectManual,
@@ -26,12 +27,13 @@ import type {
   SkillTreeId,
   SunkenManual,
 } from "./types.js";
+import { defaultDroneGlow, resolveDroneGlow } from "./glow.js";
 import { DRONE_ROLES, SKILL_TREES } from "./types.js";
 
 export function createPlayer(playerId: string, now: number): PlayerState {
   const drones = {} as PlayerState["drones"];
   for (const role of DRONE_ROLES) {
-    drones[role] = { role, status: "docked", assignedPilotId: null };
+    drones[role] = { role, status: "docked", assignedPilotId: null, glow: defaultDroneGlow(role) };
   }
   return {
     playerId,
@@ -51,7 +53,11 @@ export function createPlayer(playerId: string, now: number): PlayerState {
 
 export function tickPlayer(state: PlayerState, now: number): PlayerState {
   let next = applyMining(state, now);
-  next = { ...next, skills: advanceSkillQueue(next.skills, now), updatedAt: now };
+  const drones = { ...next.drones };
+  for (const role of DRONE_ROLES) {
+    drones[role] = { ...drones[role], glow: resolveDroneGlow(drones[role].glow) };
+  }
+  next = { ...next, drones, skills: advanceSkillQueue(next.skills, now), updatedAt: now };
   return next;
 }
 
@@ -130,6 +136,8 @@ export function applyAction(state: PlayerState, action: GameAction, now: number)
       if (droneBayCount(next.bays) < 1) throw new Error("Fit at least one Drone Launch Bay");
       const drone = next.drones[role];
       if (drone.status !== "docked") throw new Error("Drone already launched");
+      const cap = droneWingCap(currentLevel(next.skills, "drone_operation"));
+      if (activeDroneCount(next) >= cap) throw new Error(`Active drone wing is full (${cap})`);
       return {
         ...next,
         drones: { ...next.drones, [role]: { ...drone, status: role === "miner" ? "patrol" : "orbit" } },

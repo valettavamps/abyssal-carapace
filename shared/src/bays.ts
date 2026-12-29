@@ -1,10 +1,12 @@
 import {
   BASE_CARGO_CAPACITY,
+  BASE_DRONE_WING_CAP,
   BASE_SPEED,
   BAY_COUNT,
   CARGO_PER_HAULING_LEVEL,
   CARGO_PER_POD_FITTING_LEVEL,
   CARGO_POD_CAPACITY,
+  DRONE_WING_CAP_PER_LEVEL,
   LOAD_SPEED_FACTOR,
   MIN_SPEED,
   SPEED_PENALTY_PER_POD,
@@ -21,6 +23,15 @@ export function defaultBays(): BaySlot[] {
 
 export function droneBayCount(bays: BaySlot[]): number {
   return bays.filter((b) => b.fitting === "drone").length;
+}
+
+export function droneWingCap(droneHandlingLevel: number): number {
+  const level = Math.max(0, Math.min(5, Math.floor(droneHandlingLevel)));
+  return BASE_DRONE_WING_CAP + DRONE_WING_CAP_PER_LEVEL * level;
+}
+
+export function activeDroneCount(state: PlayerState): number {
+  return Object.values(state.drones).filter((drone) => drone.status !== "docked").length;
 }
 
 export function cargoPodCount(bays: BaySlot[]): number {
@@ -58,6 +69,8 @@ export function deriveStats(state: PlayerState, miningRate: number): DerivedStat
     speed: carrierSpeed(state),
     droneBayCount: droneBayCount(state.bays),
     cargoPodCount: cargoPodCount(state.bays),
+    droneWingCap: droneWingCap(currentLevel(state.skills, "drone_operation")),
+    activeDroneCount: activeDroneCount(state),
     miningRate,
   };
 }

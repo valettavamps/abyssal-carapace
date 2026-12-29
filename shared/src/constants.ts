@@ -22,6 +22,8 @@ export const LOAD_SPEED_FACTOR = 0.45;
 export const MIN_SPEED = 3.2;
 
 export const BASE_MINING_RATE = 3.4;
+export const BASE_DRONE_WING_CAP = 5;
+export const DRONE_WING_CAP_PER_LEVEL = 3;
 
 /** Accelerated Gate 1 real-time Level I–V durations (milliseconds). Rank multiplies these. */
 export const LEVEL_BASE_MS: Record<1 | 2 | 3 | 4 | 5, number> = {

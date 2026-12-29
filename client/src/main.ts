@@ -2,13 +2,14 @@ import "./style.css";
 import { fetchState, getOrCreatePlayerId, sendAction } from "./api.js";
 import { UnderwaterScene } from "./scene.js";
 import { renderHud, renderLeft, renderRight } from "./ui.js";
-import type { GameAction, PlayerSnapshot } from "@abyssal/shared";
+import type { GameAction, PlayerSnapshot, QualityLevel } from "@abyssal/shared";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#viewport")!;
 const hud = document.querySelector<HTMLElement>("#hud-stats")!;
 const left = document.querySelector<HTMLElement>("#left-panel")!;
 const right = document.querySelector<HTMLElement>("#right-panel")!;
 const status = document.querySelector<HTMLElement>("#status-bar")!;
+const qualityToggle = document.querySelector<HTMLElement>("#quality-toggle")!;
 
 const consoleErrors: string[] = [];
 const origError = console.error.bind(console);
@@ -53,9 +54,24 @@ function paint(): void {
   }
 }
 
+function syncQualityButtons(): void {
+  const level = scene.getQuality();
+  qualityToggle.querySelectorAll<HTMLButtonElement>("[data-quality]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.quality === level);
+  });
+}
+
+qualityToggle.querySelectorAll<HTMLButtonElement>("[data-quality]").forEach((btn) => {
+  btn.onclick = () => {
+    scene.setQuality(btn.dataset.quality as QualityLevel, true);
+    syncQualityButtons();
+  };
+});
+
 async function boot(): Promise<void> {
   status.textContent = "Loading Sunlit Shallows and .glb roster…";
   await scene.loadModels();
+  syncQualityButtons();
   await refresh();
   paint();
   status.textContent = `Sunlit Shallows online · ${scene.loadedModels.size} .glb models loaded`;
@@ -113,6 +129,9 @@ declare global {
       getWebglErrors: () => string[];
       act: (action: GameAction) => Promise<void>;
       repaint: () => void;
+      setQuality: (level: QualityLevel) => void;
+      getQuality: () => QualityLevel;
+      getDetectedQuality: () => QualityLevel;
     };
   }
 }
@@ -133,5 +152,11 @@ window.__ABYSSAL__ = {
   getWebglErrors: () => scene.webglErrors,
       act,
       repaint: () => paint(),
+      setQuality: (level) => {
+        scene.setQuality(level, true);
+        syncQualityButtons();
+      },
+      getQuality: () => scene.getQuality(),
+      getDetectedQuality: () => scene.getDetectedQuality(),
 
     };

@@ -29,7 +29,7 @@ export function renderHud(el: HTMLElement, snapshot: PlayerSnapshot | null, fps:
     <span>Speed <b id="hud-speed">${d.speed.toFixed(2)}</b></span>
     <span>Cargo <b id="hud-cargo">${d.cargoUsed.toFixed(1)} / ${d.cargoCapacity}</b></span>
     <span>Bays <b>${d.droneBayCount} drone · ${d.cargoPodCount} pod</b></span>
-    <span>Drones <b>${DRONE_ROLES.filter((r) => snapshot.drones[r].status !== "docked").length}/5</b></span>
+    <span>Drones <b>${d.activeDroneCount}/${d.droneWingCap}</b></span>
   `;
 }
 

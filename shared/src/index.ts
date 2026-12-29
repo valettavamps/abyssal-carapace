@@ -6,3 +6,5 @@ export * from "./hatchery.js";
 export * from "./bays.js";
 export * from "./mining.js";
 export * from "./player.js";
+export * from "./quality.js";
+export * from "./glow.js";
