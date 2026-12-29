@@ -23,3 +23,13 @@ new_sqlite_classes = ["PlayerCarrierDO"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["OceanWorldDO"]
+
+# Public Solana config only. Devnet by default. No secrets, seeds, or private keys.
+[vars]
+SOLANA_CLUSTER = "devnet"
+SOLANA_RPC_URL = "https://api.devnet.solana.com"
+PAINT_BAY_TREASURY = "6Am6191pMpDF3VqsXCrtg2bLBdmeeGfWFs1wXEZH3stU"
+PAINT_BAY_FEE_LAMPORTS = "1000000"
+PAINT_BAY_FEE_USDC_UNITS = "10000"
+USDC_MINT_DEVNET = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
+CORATIDE_COLLECTION_MINT = ""

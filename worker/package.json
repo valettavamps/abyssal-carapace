@@ -12,7 +12,8 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
-    "@abyssal/shared": "*"
+    "@abyssal/shared": "*",
+    "@solana/web3.js": "^1.99.0"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.8.19",

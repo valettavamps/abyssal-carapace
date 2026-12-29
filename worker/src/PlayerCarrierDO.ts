@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { isLocalGrantHost, type GameAction, type WorldSocialState } from "@abyssal/shared";
 import { PlayerCarrierEngine } from "./engine.js";
 import type { Env } from "./env.js";
+import { issueWalletNonce, linkWallet, loadWalletLink, walletView } from "./wallet.js";
 
 export class PlayerCarrierDO extends DurableObject<Env> {
   private engine: PlayerCarrierEngine;
@@ -64,6 +65,22 @@ export class PlayerCarrierDO extends DurableObject<Env> {
           allowCosmeticGrant: isLocalGrantHost(url.hostname),
         });
         return json(snapshot);
+      }
+
+      if (request.method === "GET" && url.pathname.endsWith("/wallet")) {
+        const state = await loadWalletLink(this.ctx.storage);
+        return json(walletView(state, this.env));
+      }
+
+      if (request.method === "POST" && url.pathname.endsWith("/wallet/nonce")) {
+        const body = (await request.json()) as { pubkey?: string; origin?: string };
+        const origin = body.origin || url.origin;
+        return json(await issueWalletNonce(this.ctx.storage, this.env, playerId, origin, body.pubkey ?? "", Date.now()));
+      }
+
+      if (request.method === "POST" && url.pathname.endsWith("/wallet/link")) {
+        const body = (await request.json()) as { pubkey?: string; message?: string; signature?: string };
+        return json(await linkWallet(this.ctx.storage, this.env, playerId, body, Date.now()));
       }
 
       return json({ error: "Not found" }, 404);

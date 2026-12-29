@@ -2,6 +2,7 @@ import "./style.css";
 import { fetchState, getOrCreatePlayerId, sendAction, syncSeq } from "./api.js";
 import { UnderwaterScene } from "./scene.js";
 import { renderContextMenu, renderHud, renderLeft, renderRight, renderZoneMap } from "./ui.js";
+import { connectAndLinkWallet, emptyWalletUi, fetchWalletLink, type WalletUiState } from "./wallet.js";
 import type { GameAction, PlayerSnapshot, QualityLevel } from "@abyssal/shared";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#viewport")!;
@@ -27,6 +28,7 @@ const playerId = getOrCreatePlayerId();
 const scene = new UnderwaterScene(canvas);
 const selected = { a: "", b: "" };
 let snapshot: PlayerSnapshot | null = null;
+let walletUi: WalletUiState = emptyWalletUi();
 let lastError = "";
 let lastPaintKey = "";
 
@@ -86,6 +88,7 @@ function paintKey(next: PlayerSnapshot | null): string {
     next.outposts?.map((outpost) => `${outpost.id}:${outpost.hull}`).join(",") ?? "",
     next.vulnerability?.open ?? false,
     JSON.stringify(next.cosmetics ?? {}),
+    walletUi.pubkey ?? "",
   ].join("|");
 }
 
@@ -113,12 +116,28 @@ function paintCombat(): void {
   }
 }
 
+async function connectWallet(preferred: "phantom" | "solflare"): Promise<void> {
+  try {
+    walletUi = await connectAndLinkWallet(playerId, preferred);
+    lastError = "";
+    lastPaintKey = "";
+    paint();
+  } catch (err) {
+    lastError = err instanceof Error ? err.message : String(err);
+    status.innerHTML = `<span class="error">${lastError}</span>`;
+  }
+}
+
 function paint(): void {
-  renderHud(hud, snapshot, scene.fps);
-  if (snapshot) brandZone.textContent = `${snapshot.zone.name} · Gate 3 · no wallet`;
+  renderHud(hud, snapshot, scene.fps, walletUi);
+  if (snapshot) {
+    brandZone.textContent = walletUi.linked
+      ? `${snapshot.zone.name} · Gate 3 · wallet linked`
+      : `${snapshot.zone.name} · Gate 3 · no wallet`;
+  }
   const key = paintKey(snapshot);
   if (key !== lastPaintKey) {
-    renderLeft(left, snapshot, { act, onLandmarkMenu: openMenu });
+    renderLeft(left, snapshot, { act, onLandmarkMenu: openMenu, onConnectWallet: connectWallet }, walletUi);
     renderRight(right, snapshot, { act }, selected);
     renderZoneMap(zoneMapEl, snapshot);
     lastPaintKey = key;
@@ -173,6 +192,7 @@ async function boot(): Promise<void> {
   await scene.loadModels();
   syncQualityButtons();
   await refresh();
+  walletUi = await fetchWalletLink(playerId);
   paint();
   status.textContent = `Sunlit Shallows online · ${scene.loadedModels.size} .glb models loaded`;
 
@@ -182,7 +202,7 @@ async function boot(): Promise<void> {
     if (now - lastHud > 250) {
       const meter = hud.querySelector("#fps-meter");
       if (meter) meter.textContent = String(scene.fps);
-      else renderHud(hud, snapshot, scene.fps);
+      else renderHud(hud, snapshot, scene.fps, walletUi);
       lastHud = now;
     }
     requestAnimationFrame(loop);
@@ -247,6 +267,7 @@ declare global {
       frameShot: (shot: string) => void;
       openMenu: (landmarkId: string, x: number, y: number) => void;
       getWorldModels: () => string[];
+      getWallet: () => WalletUiState;
     };
   }
 }
@@ -287,4 +308,5 @@ window.__ABYSSAL__ = {
       },
       openMenu,
       getWorldModels: () => scene.loadedWorldModels(),
+      getWallet: () => walletUi,
     };

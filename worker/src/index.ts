@@ -112,6 +112,19 @@ export default {
       return withCors(await stub.fetch(new Request(dest.toString(), request)));
     }
 
+    const walletMatch = url.pathname.match(/^\/api\/player\/([^/]+)\/wallet(?:\/(nonce|link))?$/);
+    if (walletMatch) {
+      const playerId = decodeURIComponent(walletMatch[1] ?? "");
+      if (!/^[a-zA-Z0-9_-]{3,80}$/.test(playerId)) {
+        return withCors(json({ error: "Invalid player id" }, 400));
+      }
+      const stub = env.PLAYER_CARRIER.get(env.PLAYER_CARRIER.idFromName(playerId));
+      const dest = new URL(request.url);
+      dest.searchParams.set("playerId", playerId);
+      dest.pathname = walletMatch[2] ? `/wallet/${walletMatch[2]}` : "/wallet";
+      return withCors(await stub.fetch(new Request(dest.toString(), request)));
+    }
+
     const playerMatch = url.pathname.match(/^\/api\/player\/([^/]+)(?:\/(state|action|breed-odds))?$/);
     if (playerMatch) {
       const playerId = decodeURIComponent(playerMatch[1] ?? "");
