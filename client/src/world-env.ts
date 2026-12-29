@@ -784,8 +784,12 @@ export class WorldEnvironment {
     const housing = new THREE.InstancedMesh(
       lantern.housing,
       this.quality === "low"
-        ? new THREE.MeshBasicMaterial({ color: 0xc47852 })
-        : new THREE.MeshLambertMaterial({ color: 0xb86a48, emissive: 0x3a2218, emissiveIntensity: 0.12 }),
+        ? new THREE.MeshBasicMaterial({ color: this.runwayColor })
+        : new THREE.MeshLambertMaterial({
+            color: 0xb86a48,
+            emissive: this.runwayColor,
+            emissiveIntensity: 0.72,
+          }),
       steps * 2,
     );
     const dummy = new THREE.Object3D();
@@ -805,6 +809,10 @@ export class WorldEnvironment {
     }
     lampMesh.instanceMatrix.needsUpdate = true;
     housing.instanceMatrix.needsUpdate = true;
+    lampMesh.computeBoundingSphere();
+    housing.computeBoundingSphere();
+    lampMesh.frustumCulled = false;
+    housing.frustumCulled = false;
     this.landmarks.add(lampMesh, housing);
     this.runwayLamps = lampMesh;
 
