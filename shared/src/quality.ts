@@ -16,6 +16,9 @@ export interface QualityPreset {
   trailSegments: number;
   bubbleParticles: number;
   godRays: number;
+  coralInstances: number;
+  kelpInstances: number;
+  seafloorSegments: number;
 }
 
 export const QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
@@ -34,6 +37,9 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
     trailSegments: 12,
     bubbleParticles: 18,
     godRays: 0,
+    coralInstances: 4,
+    kelpInstances: 3,
+    seafloorSegments: 24,
   },
   medium: {
     level: "medium",
@@ -50,6 +56,9 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
     trailSegments: 14,
     bubbleParticles: 36,
     godRays: 4,
+    coralInstances: 48,
+    kelpInstances: 22,
+    seafloorSegments: 128,
   },
   high: {
     level: "high",
@@ -66,6 +75,9 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
     trailSegments: 16,
     bubbleParticles: 96,
     godRays: 6,
+    coralInstances: 78,
+    kelpInstances: 32,
+    seafloorSegments: 220,
   },
 };
 

@@ -204,7 +204,7 @@ export function buildGodRay(index: number): THREE.Mesh {
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uOpacity: { value: 0.07 },
+      uOpacity: { value: 0.11 },
       uSeed: { value: index * 1.7 },
     },
     transparent: true,
@@ -234,7 +234,7 @@ export function buildGodRay(index: number): THREE.Mesh {
     `,
   });
   const ray = new THREE.Mesh(new THREE.PlaneGeometry(5.6 + (index % 3) * 1.1, 26), material);
-  ray.position.set(-14 + index * 5.1, 12.2, -6 + (index % 3) * 3.4);
+  ray.position.set(-14 + index * 5.1, 6.6, -6 + (index % 3) * 3.4);
   ray.rotation.z = -0.28 + index * 0.03;
   ray.rotation.y = 0.42;
   return ray;

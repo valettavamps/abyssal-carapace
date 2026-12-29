@@ -1,6 +1,6 @@
 import type { GameAction, PlayerSnapshot } from "@abyssal/shared";
 
-const STORAGE_KEY = "abyssal-carapace-player-id";
+const STORAGE_KEY = "coratide-player-id";
 
 export function getOrCreatePlayerId(): string {
   const existing = localStorage.getItem(STORAGE_KEY);

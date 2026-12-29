@@ -1,6 +1,6 @@
-# Abyssal Carapace
+# Coratide
 
-Browser-hosted 3D underwater carrier game. This repository currently implements **Gate 1 (`AC-1` + `AC-2`)**: the Sunlit Shallows WebGL2 scene, seven local `.glb` models, and the Durable Object persisted core loop.
+Browser-hosted 3D underwater carrier game. Gate 1 (`AC-1` + `AC-2`) shipped the carrier scene and persisted core loop. Gate 2 PR A (`AC-3`) adds the shore-to-depth 9-zone ocean, Home Reef, currents, stations, sonar overview, recon exploration, and bookmarks.
 
 ## Layout
 

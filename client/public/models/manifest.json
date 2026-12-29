@@ -1,5 +1,5 @@
 {
-  "title": "Abyssal Carapace Gate 1 web GLB pack",
+  "title": "Coratide Gate 1 web GLB pack",
   "source_model": "tencent/hunyuan-3d-3.6",
   "scale": "Each model is centered at the origin. Largest bounding-box dimension is 1.0. glTF is +Y up.",
   "optimization": "UV-aware meshoptimizer simplification from ~2M source triangles, then Blender normalize and JPEG quality 85 texture resize.",
