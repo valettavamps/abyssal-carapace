@@ -9,7 +9,7 @@
     "worker"
   ],
   "scripts": {
-    "generate:models": "node scripts/generate-glb-assets.mjs",
+    "generate:models": "node -e \"console.error('Sculpted Gate 1 GLBs are committed under client/public/models/. Refusing to overwrite them with placeholder meshes.'); process.exit(1)\"",
     "typecheck": "npm run typecheck -w shared && npm run typecheck -w worker && npm run typecheck -w client",
     "test": "npm run test -w shared && npm run test -w worker",
     "test:unit": "npm run test -w shared",

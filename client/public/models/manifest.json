@@ -1,0 +1,400 @@
+{
+  "title": "Abyssal Carapace Gate 1 web GLB pack",
+  "source_model": "tencent/hunyuan-3d-3.6",
+  "scale": "Each model is centered at the origin. Largest bounding-box dimension is 1.0. glTF is +Y up.",
+  "optimization": "UV-aware meshoptimizer simplification from ~2M source triangles, then Blender normalize and JPEG quality 85 texture resize.",
+  "models": [
+    {
+      "name": "Sea Turtle Carrier",
+      "file": "web/sea_turtle_carrier.glb",
+      "raw_file": "raw/sea_turtle_carrier.glb",
+      "raw_bytes": 74483420,
+      "bytes": 1351900,
+      "size_kb": 1320.2,
+      "triangles": 29833,
+      "magic": "glTF",
+      "textures": [
+        {
+          "mime": "image/jpeg",
+          "size": [
+            1024,
+            1024
+          ]
+        },
+        {
+          "mime": "image/jpeg",
+          "size": [
+            1024,
+            1024
+          ]
+        },
+        {
+          "mime": "image/jpeg",
+          "size": [
+            1024,
+            1024
+          ]
+        }
+      ],
+      "pbr_maps": {
+        "baseColor": true,
+        "metallicRoughness": true,
+        "normal": true
+      },
+      "bounding_box_gltf_y_up": {
+        "min": [
+          -0.4351,
+          -0.2672,
+          -0.5
+        ],
+        "max": [
+          0.4351,
+          0.2672,
+          0.5
+        ]
+      },
+      "largest_dimension": 1.0,
+      "center": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "Coral-Mining Drone",
+      "file": "web/drone_shell_miner.glb",
+      "raw_file": "raw/drone_shell_miner.glb",
+      "raw_bytes": 73908228,
+      "bytes": 444692,
+      "size_kb": 434.3,
+      "triangles": 8380,
+      "magic": "glTF",
+      "textures": [
+        {
+          "mime": "image/jpeg",
+          "size": [
+            512,
+            512
+          ]
+        },
+        {
+          "mime": "image/jpeg",
+          "size": [
+            512,
+            512
+          ]
+        },
+        {
+          "mime": "image/jpeg",
+          "size": [
+            512,
+            512
+          ]
+        }
+      ],
+      "pbr_maps": {
+        "baseColor": true,
+        "metallicRoughness": true,
+        "normal": true
+      },
+      "bounding_box_gltf_y_up": {
+        "min": [
+          -0.4423,
+          -0.237,
+          -0.5
+        ],
+        "max": [
+          0.4423,
+          0.237,
+          0.5
+        ]
+      },
+      "largest_dimension": 1.0,
+      "center": [
+        0.0,
+        -0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "Auger-Shell Missile Boat",
+      "file": "web/drone_shell_missile.glb",
+      "raw_file": "raw/drone_shell_missile.glb",
+      "raw_bytes": 69561512,
+      "bytes": 359268,
+      "size_kb": 350.8,
+      "triangles": 8419,
+      "magic": "glTF",
+      "textures": [
+        {
+          "mime": "image/jpeg",
+          "size": [
+            512,
+            512
+          ]
+        },
+        {
+          "mime": "image/jpeg",
+          "size": [
+            512,
+            512
+          ]
+        },
+        {
+          "mime": "image/jpeg",
+          "size": [
+            512,
+            512
+          ]
+        }
+      ],
+      "pbr_maps": {
+        "baseColor": true,
+        "metallicRoughness": true,
+        "normal": true
+      },
+      "bounding_box_gltf_y_up": {
+        "min": [
+          -0.138,
+          -0.1212,
+          -0.5
+        ],
+        "max": [
+          0.138,
+          0.1212,
+          0.5
+        ]
+      },
+      "largest_dimension": 1.0,
+      "center": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "Nautilus EWAR Jammer",
+      "file": "web/drone_shell_ewar.glb",
+      "raw_file": "raw/drone_shell_ewar.glb",
+      "raw_bytes": 69972268,
+      "bytes": 396816,
+      "size_kb": 387.5,
+      "triangles": 8408,
+      "magic": "glTF",
+      "textures": [
+        {
+          "mime": "image/jpeg",
+          "size": [
+            512,
+            512
+          ]
+        },
+        {
+          "mime": "image/jpeg",
+          "size": [
+            512,
+            512
+          ]
+        },
+        {
+          "mime": "image/jpeg",
+          "size": [
+            512,
+            512
+          ]
+        }
+      ],
+      "pbr_maps": {
+        "baseColor": true,
+        "metallicRoughness": true,
+        "normal": true
+      },
+      "bounding_box_gltf_y_up": {
+        "min": [
+          -0.5,
+          -0.2786,
+          -0.4552
+        ],
+        "max": [
+          0.5,
+          0.2786,
+          0.4552
+        ]
+      },
+      "largest_dimension": 1.0,
+      "center": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "Scallop Recon Scanner",
+      "file": "web/drone_shell_scanner.glb",
+      "raw_file": "raw/drone_shell_scanner.glb",
+      "raw_bytes": 71265804,
+      "bytes": 385116,
+      "size_kb": 376.1,
+      "triangles": 8443,
+      "magic": "glTF",
+      "textures": [
+        {
+          "mime": "image/jpeg",
+          "size": [
+            512,
+            512
+          ]
+        },
+        {
+          "mime": "image/jpeg",
+          "size": [
+            512,
+            512
+          ]
+        },
+        {
+          "mime": "image/jpeg",
+          "size": [
+            512,
+            512
+          ]
+        }
+      ],
+      "pbr_maps": {
+        "baseColor": true,
+        "metallicRoughness": true,
+        "normal": true
+      },
+      "bounding_box_gltf_y_up": {
+        "min": [
+          -0.5,
+          -0.0671,
+          -0.2717
+        ],
+        "max": [
+          0.5,
+          0.0671,
+          0.2717
+        ]
+      },
+      "largest_dimension": 1.0,
+      "center": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "Guard / Tank Clam Drone",
+      "file": "web/drone_shell_guard.glb",
+      "raw_file": "raw/drone_shell_guard.glb",
+      "raw_bytes": 74143916,
+      "bytes": 379976,
+      "size_kb": 371.1,
+      "triangles": 8478,
+      "magic": "glTF",
+      "textures": [
+        {
+          "mime": "image/jpeg",
+          "size": [
+            512,
+            512
+          ]
+        },
+        {
+          "mime": "image/jpeg",
+          "size": [
+            512,
+            512
+          ]
+        },
+        {
+          "mime": "image/jpeg",
+          "size": [
+            512,
+            512
+          ]
+        }
+      ],
+      "pbr_maps": {
+        "baseColor": true,
+        "metallicRoughness": true,
+        "normal": true
+      },
+      "bounding_box_gltf_y_up": {
+        "min": [
+          -0.5,
+          -0.2592,
+          -0.3428
+        ],
+        "max": [
+          0.5,
+          0.2592,
+          0.3428
+        ]
+      },
+      "largest_dimension": 1.0,
+      "center": [
+        0.0,
+        -0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "External Cargo Pod",
+      "file": "web/module_cargo_pod.glb",
+      "raw_file": "raw/module_cargo_pod.glb",
+      "raw_bytes": 73542596,
+      "bytes": 409744,
+      "size_kb": 400.1,
+      "triangles": 8479,
+      "magic": "glTF",
+      "textures": [
+        {
+          "mime": "image/jpeg",
+          "size": [
+            512,
+            512
+          ]
+        },
+        {
+          "mime": "image/jpeg",
+          "size": [
+            512,
+            512
+          ]
+        },
+        {
+          "mime": "image/jpeg",
+          "size": [
+            512,
+            512
+          ]
+        }
+      ],
+      "pbr_maps": {
+        "baseColor": true,
+        "metallicRoughness": true,
+        "normal": true
+      },
+      "bounding_box_gltf_y_up": {
+        "min": [
+          -0.5,
+          -0.2464,
+          -0.2185
+        ],
+        "max": [
+          0.5,
+          0.2464,
+          0.2185
+        ]
+      },
+      "largest_dimension": 1.0,
+      "center": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  ]
+}

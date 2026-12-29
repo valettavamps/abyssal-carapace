@@ -71,12 +71,12 @@ export const DRONE_SPECIES: Record<DroneRole, Species> = {
 };
 
 export const MODEL_FILES = [
-  "turtle_carrier.glb",
-  "drone_miner.glb",
-  "drone_missile.glb",
-  "drone_ewar.glb",
-  "drone_scanner.glb",
-  "drone_guard.glb",
+  "sea_turtle_carrier.glb",
+  "drone_shell_miner.glb",
+  "drone_shell_missile.glb",
+  "drone_shell_ewar.glb",
+  "drone_shell_scanner.glb",
+  "drone_shell_guard.glb",
   "module_cargo_pod.glb",
 ] as const;
 

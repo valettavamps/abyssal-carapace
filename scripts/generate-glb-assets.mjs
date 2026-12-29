@@ -11,6 +11,11 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT_DIR = join(ROOT, "client", "public", "models");
 
+console.error(
+  "Sculpted Gate 1 GLBs are committed under client/public/models/. Refusing to overwrite them with placeholder meshes.",
+);
+process.exit(1);
+
 const JADE = [0.28, 0.55, 0.44, 1];
 const JADE_DARK = [0.16, 0.34, 0.3, 1];
 const SHELL = [0.28, 0.3, 0.32, 1];

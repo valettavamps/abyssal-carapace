@@ -74,7 +74,6 @@ async function boot(): Promise<void> {
   setInterval(() => {
     refresh()
       .then(() => {
-        paint();
         renderHud(hud, snapshot, scene.fps);
         if (snapshot) {
           status.textContent = lastError

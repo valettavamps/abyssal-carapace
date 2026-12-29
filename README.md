@@ -7,13 +7,12 @@ Browser-hosted 3D underwater carrier game. This repository currently implements 
 - `shared/` — deterministic rules: 6 skill trees, Sunken Manuals, Levels I–V training math, 12-pilot hatchery, 2-parent traits, coral mining, 4 carapace bays, cargo pods, loaded-hauler speed.
 - `client/` — Vite + TypeScript + Three.js WebGL2 client.
 - `worker/` — Cloudflare Workers + `PlayerCarrierDO` Durable Object.
-- `scripts/generate-glb-assets.mjs` — reproducible local `.glb` generator (no Replicate).
+- `client/public/models/` — sculpted Gate 1 PBR `.glb` pack plus `manifest.json`.
 
 ## Local run
 
 ```bash
 npm install
-npm run generate:models
 npm run dev:worker
 npm run dev:client
 ```
@@ -24,15 +23,15 @@ Open `http://127.0.0.1:5173`. Guest play needs no wallet or login. State is keye
 
 `client/public/models/`:
 
-1. `turtle_carrier.glb`
-2. `drone_miner.glb`
-3. `drone_missile.glb`
-4. `drone_ewar.glb`
-5. `drone_scanner.glb`
-6. `drone_guard.glb`
+1. `sea_turtle_carrier.glb`
+2. `drone_shell_miner.glb`
+3. `drone_shell_missile.glb`
+4. `drone_shell_ewar.glb`
+5. `drone_shell_scanner.glb`
+6. `drone_shell_guard.glb`
 7. `module_cargo_pod.glb`
 
-Replace these files with sculpted meshes later; the loader paths stay the same.
+These are the committed sculpted PBR assets. Do not regenerate placeholder meshes over them.
 
 ## Tests and builds
 
