@@ -1,10 +1,10 @@
-import type { DroneRole, SkillTreeId, Species, TraitKey } from "./types.js";
+import type { DroneRole, SkillTreeId, Species } from "./types.js";
 
 export const HATCHERY_CAPACITY = 12;
 export const BAY_COUNT = 4;
-export const TRAIT_MIN = 1;
-export const TRAIT_MAX = 10;
-export const MUTATION_CHANCE = 0.1;
+export { TRAIT_MIN, TRAIT_MAX } from "./breeding-systems.js";
+export { MUTATION } from "./breeding-systems.js";
+export const MUTATION_CHANCE = 0.08;
 
 export const STARTING_CREDITS = 2400;
 export const STARTING_ORE = 0;
@@ -50,11 +50,7 @@ export const SPECIES_LABELS: Record<Species, string> = {
   scallop_clam: "Scallop / Clam",
 };
 
-export const TRAIT_LABELS: Record<TraitKey, string> = {
-  harvest: "Harvest",
-  carapace: "Carapace",
-  pulse: "Pulse",
-};
+export { TRAIT_LABELS_D as TRAIT_LABELS } from "./breeding-systems.js";
 
 export const DRONE_LABELS: Record<DroneRole, string> = {
   miner: "Coral-Reef Miner",

@@ -52,6 +52,12 @@ export class PlayerCarrierDO extends DurableObject<Env> {
         return json(await this.engine.defaultOverview(playerId));
       }
 
+      if (request.method === "GET" && url.pathname.endsWith("/breed-odds")) {
+        const parentA = url.searchParams.get("parentA") ?? "";
+        const parentB = url.searchParams.get("parentB") ?? "";
+        return json(await this.engine.breedOdds(playerId, parentA, parentB));
+      }
+
       if (request.method === "POST" && url.pathname.endsWith("/action")) {
         const action = (await request.json()) as GameAction;
         const snapshot = await this.engine.act(playerId, action, {

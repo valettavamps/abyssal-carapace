@@ -55,6 +55,12 @@ export default {
       return withCors(await world().fetch(new Request(dest.toString(), request)));
     }
 
+    if (url.pathname === "/api/fixtures/breeding-depth") {
+      const dest = new URL(request.url);
+      dest.pathname = "/fixture-breeding";
+      return withCors(await world().fetch(new Request(dest.toString(), request)));
+    }
+
     if (url.pathname === "/api/fixtures/grant-skin") {
       if (!isLocalGrantHost(url.hostname)) {
         return withCors(json({ error: "Cosmetic grants are local/dev only" }, 403));
@@ -106,7 +112,7 @@ export default {
       return withCors(await stub.fetch(new Request(dest.toString(), request)));
     }
 
-    const playerMatch = url.pathname.match(/^\/api\/player\/([^/]+)(?:\/(state|action))?$/);
+    const playerMatch = url.pathname.match(/^\/api\/player\/([^/]+)(?:\/(state|action|breed-odds))?$/);
     if (playerMatch) {
       const playerId = decodeURIComponent(playerMatch[1] ?? "");
       if (!/^[a-zA-Z0-9_-]{3,80}$/.test(playerId)) {
@@ -116,7 +122,9 @@ export default {
       const stub = env.PLAYER_CARRIER.get(id);
       const dest = new URL(request.url);
       dest.searchParams.set("playerId", playerId);
-      if (url.pathname.endsWith("/action") || request.method === "POST") {
+      if (url.pathname.endsWith("/breed-odds")) {
+        dest.pathname = "/breed-odds";
+      } else if (url.pathname.endsWith("/action") || request.method === "POST") {
         dest.pathname = "/action";
       } else {
         dest.pathname = "/state";

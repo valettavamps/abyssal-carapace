@@ -4,12 +4,15 @@ import {
   SKILL_CATALOG,
   SKILL_TREES,
   SPECIES_LABELS,
+  TRAIT_KEYS,
+  TRAIT_LABELS,
   TREE_LABELS,
-  previewBreedOdds,
   skillsForTree,
   type BayFitting,
+  type BreedOdds,
   type DroneRole,
   type GameAction,
+  type Pilot,
   type PlayerSnapshot,
   type SkillTreeId,
   SKIN_CATALOG,
@@ -17,6 +20,7 @@ import {
   zoneById,
   zoneMap,
 } from "@abyssal/shared";
+import { fetchBreedOdds } from "./api.js";
 
 export interface UiHandlers {
   act: (action: GameAction) => Promise<void>;
@@ -321,6 +325,31 @@ export function renderContextMenu(
   });
 }
 
+const oddsCache: { key: string; odds: BreedOdds | null; error: string } = { key: "", odds: null, error: "" };
+
+function traitGrid(pilot: Pilot): string {
+  return `<div class="trait-grid">${TRAIT_KEYS.map((key) => `<span>${TRAIT_LABELS[key]} <b>${pilot.traits[key]}</b></span>`).join("")}</div>
+    <div class="muted">Signature ${pilot.genome?.signatureId ?? "—"} · genes ${TRAIT_KEYS.map((key) => pilot.genome?.traits[key]?.copies.map((copy) => `${copy.value}${copy.recessive ? "r" : ""}`).join("/")).join(" ")}</div>`;
+}
+
+function oddsCard(odds: BreedOdds): string {
+  const signature = odds.childSignature
+    ? `${odds.childSignature.name}`
+    : Object.values(odds.signature)
+        .filter((entry) => entry.chance > 0)
+        .map((entry) => `${entry.name} ${(entry.chance * 100).toFixed(0)}%`)
+        .join(" · ");
+  return `<div class="card" id="odds-preview">
+      <div class="row"><span>Mutation chance</span><span>${(odds.mutationChance * 100).toFixed(0)}%</span></div>
+      <div class="row"><span>Child signature</span><span>${signature}</span></div>
+      ${TRAIT_KEYS.map((key) => {
+        const trait = odds.traits[key];
+        return `<div class="row"><span>${TRAIT_LABELS[key]}</span><span>${trait.min}–${trait.max} · hide ${(trait.hiddenGeneChance * 100).toFixed(0)}%</span></div>`;
+      }).join("")}
+      <button class="amber" id="breed-btn">Breed Offspring</button>
+    </div>`;
+}
+
 export function renderRight(el: HTMLElement, snapshot: PlayerSnapshot | null, handlers: UiHandlers, selected: { a: string; b: string }): void {
   if (!snapshot) {
     el.innerHTML = `<h2>Hatchery & Skills</h2>`;
@@ -328,10 +357,11 @@ export function renderRight(el: HTMLElement, snapshot: PlayerSnapshot | null, ha
   }
 
   const offspring = [...snapshot.hatchery.pilots].reverse().find((p) => p.parentIds);
+  const featured = snapshot.hatchery.pilots.find((p) => p.id === selected.a) ?? snapshot.hatchery.pilots[0]!;
   const pilots = snapshot.hatchery.pilots
     .map(
       (p) => `<div class="row">
-        <span>${p.name}${p.parentIds ? " · offspring" : ""} <span class="muted">H${p.traits.harvest} C${p.traits.carapace} P${p.traits.pulse}</span></span>
+        <span>${p.name}${p.parentIds ? " · offspring" : ""} <span class="muted">${p.species} · H${p.traits.harvest}</span></span>
         <span><button data-parent="a" data-id="${p.id}">A</button> <button data-parent="b" data-id="${p.id}">B</button></span>
       </div>`,
     )
@@ -341,12 +371,26 @@ export function renderRight(el: HTMLElement, snapshot: PlayerSnapshot | null, ha
   const parentB = snapshot.hatchery.pilots.find((p) => p.id === selected.b);
   let oddsHtml = `<p class="muted">Select two parents to preview inheritance odds.</p>`;
   if (parentA && parentB && parentA.id !== parentB.id) {
-    const odds = previewBreedOdds(parentA, parentB);
-    oddsHtml = `<div class="card">
-      <div class="row"><span>Harvest</span><span>A ${(odds.traits.harvest.parentA * 100).toFixed(0)}% · B ${(odds.traits.harvest.parentB * 100).toFixed(0)}% · mut ${(odds.traits.harvest.mutation * 100).toFixed(0)}%</span></div>
-      <div class="row"><span>Carapace / Pulse</span><span>same 45/45/10 split</span></div>
-      <button class="amber" id="breed-btn">Breed Offspring</button>
-    </div>`;
+    const key = `${snapshot.playerId}:${parentA.id}:${parentB.id}:${snapshot.hatchery.pilots.length}`;
+    if (oddsCache.key === key && oddsCache.odds) {
+      oddsHtml = oddsCard(oddsCache.odds);
+    } else if (oddsCache.key === key && oddsCache.error) {
+      oddsHtml = `<p class="error">${oddsCache.error}</p>`;
+    } else {
+      oddsHtml = `<p class="muted" id="odds-preview">Loading server odds…</p><button class="amber" id="breed-btn">Breed Offspring</button>`;
+      oddsCache.key = key;
+      oddsCache.odds = null;
+      oddsCache.error = "";
+      void fetchBreedOdds(snapshot.playerId, parentA.id, parentB.id)
+        .then((odds) => {
+          oddsCache.odds = odds;
+          renderRight(el, snapshot, handlers, selected);
+        })
+        .catch((err) => {
+          oddsCache.error = err instanceof Error ? err.message : String(err);
+          renderRight(el, snapshot, handlers, selected);
+        });
+    }
   }
 
   const manuals = snapshot.skills.manuals
@@ -382,11 +426,15 @@ export function renderRight(el: HTMLElement, snapshot: PlayerSnapshot | null, ha
 
   el.innerHTML = `
     <h2>Hatchery · ${snapshot.hatchery.pilots.length}/12</h2>
+    <div class="card" id="pilot-traits">
+      <div class="row"><strong>${featured.name}</strong><span class="pill">${SPECIES_LABELS[featured.species]}</span></div>
+      ${traitGrid(featured)}
+    </div>
     ${
       offspring
         ? `<div class="card"><div class="row"><strong>${offspring.name}</strong><span class="pill">bred offspring</span></div>
         <div class="muted">${SPECIES_LABELS[offspring.species]} · parents ${offspring.parentIds?.[0]} + ${offspring.parentIds?.[1]}</div>
-        <div class="traits"><span>Harvest ${offspring.traits.harvest}</span><span>Carapace ${offspring.traits.carapace}</span><span>Pulse ${offspring.traits.pulse}</span></div></div>`
+        ${traitGrid(offspring)}</div>`
         : `<p class="muted">No bred offspring yet.</p>`
     }
     <h2>Sunken Manuals</h2>

@@ -1,6 +1,6 @@
 # Coratide
 
-Browser-hosted 3D underwater carrier game. Gate 1 (`AC-1` + `AC-2`) shipped the carrier scene and persisted core loop. Gate 2 (`AC-3`–`AC-5`) adds the 9-zone ocean, combat, guilds, and Dark Water outposts. Gate 3 (`AC-6`) keeps the core loop wallet-free: cosmetic skins are visual-only and stored apart from gameplay stats.
+Browser-hosted 3D underwater carrier game. Gate 1 (`AC-1` + `AC-2`) shipped the carrier scene and persisted core loop. Gate 2 (`AC-3`–`AC-5`) adds the 9-zone ocean, combat, guilds, and Dark Water outposts. Gate 3 (`AC-6`) keeps the core loop wallet-free: cosmetic skins are visual-only and stored apart from gameplay stats. Addendum D extends AC-2 with 10-trait genomes, hidden recessive genes, odds preview, species signatures, and save migration.
 
 ## Layout
 
@@ -40,7 +40,9 @@ npm run typecheck
 npm test
 npm run build
 npm run fixture:ac4-combat
+npm run fixture:ac5-guild-outpost
 npm run fixture:ac6-zero-p2w
+npm run fixture:breeding-depth
 ```
 
 Training times are real-time and server-timestamp driven. Gate 1 uses accelerated Level I–V durations so offline queue progress is observable in a short session.

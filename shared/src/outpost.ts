@@ -299,5 +299,12 @@ function outpostCombatant(outpost: OutpostStation, existing: Combatant | undefin
     defeatedAt: existing?.hull != null && existing.hull <= 0 ? existing.defeatedAt : null,
     lootPreview: [{ kind: "cargo", id: "coral-ore", qty: OUTPOST_WRECK_ORE }],
     seenAt: now || existing?.seenAt || 0,
+    damageMul: 1,
+    accuracyMul: 1,
+    dodge: 0,
+    lockRange: 32,
+    nerve: 5,
+    temper: 5,
+    droneSpeedMul: 1,
   };
 }
