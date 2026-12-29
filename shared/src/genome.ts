@@ -229,7 +229,7 @@ export function validateFreeBreedingCap(pilot: Pilot): CapCheck {
   if (FREE_BREEDING_CAP.requireSpeciesSignature && pilot.genome.signatureId !== expectedSignature) {
     reasons.push("signature does not match species");
   }
-  if (FREE_BREEDING_CAP.requireWalletFreeReachable && !walletFreeReachable(pilot)) {
+  if (FREE_BREEDING_CAP.requireReachableByBreeding && !walletFreeReachable(pilot)) {
     reasons.push("genome is not reachable by wallet-free in-game breeding");
   }
   return { ok: reasons.length === 0, reasons };

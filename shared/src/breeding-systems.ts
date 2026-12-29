@@ -191,7 +191,7 @@ export const FREE_BREEDING_CAP = {
   maxMinorMutations: 1,
   minorBonus: 1,
   requireSpeciesSignature: true,
-  requireWalletFreeReachable: true,
+  requireReachableByBreeding: true,
 } as const;
 
 export const MIGRATION = {
