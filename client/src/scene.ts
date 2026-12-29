@@ -8,6 +8,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { MeshoptSimplifier } from "meshoptimizer/simplifier";
 import {
   DRONE_ROLES,
   MODEL_FILES,
@@ -52,7 +53,7 @@ const MODEL_YAW: Record<string, number> = {
 };
 
 const CARRIER_SCALE = 9;
-const DRONE_SCALE = 0.98;
+const DRONE_SCALE = 1.22;
 const POD_SCALE = 2.05;
 const QUALITY_KEY = "abyssal-carapace-quality";
 const MAX_TRAIL_DRONES = 20;
@@ -117,6 +118,8 @@ export class UnderwaterScene {
   lastUpdateMs = 0;
   drawCalls = 0;
   triangles = 0;
+  renderPasses = 0;
+  pixelRatio = 1;
 
   private maxAnisotropy = 1;
   private carrierVisual: THREE.Object3D | null = null;
@@ -171,13 +174,13 @@ export class UnderwaterScene {
   private readonly upAxis = new THREE.Vector3(0, 1, 0);
 
   constructor(private readonly canvas: HTMLCanvasElement) {
-    const bootQuality = resolveQuality(localStorage.getItem(QUALITY_KEY), "low");
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: bootQuality !== "low",
+      antialias: true,
       alpha: false,
       powerPreference: "high-performance",
     });
+    this.renderer.info.autoReset = false;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
@@ -193,7 +196,7 @@ export class UnderwaterScene {
     pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 260);
-    this.camera.position.set(-12.6, 7.1, 19.6);
+    this.camera.position.set(-14.8, 8.0, 20.4);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
     this.controls.target.set(0.2, 3.0, 7.6);
@@ -210,7 +213,8 @@ export class UnderwaterScene {
     this.scene.add(this.causticSeabed);
     this.shaderCaustics = buildCausticSeabed(this.causticUniforms);
     this.scene.add(this.shaderCaustics);
-    this.scene.add(buildReef());
+    this.reef = buildReef();
+    this.scene.add(this.reef);
     this.snow = this.buildSnow(QUALITY_PRESETS.medium.marineSnow);
     this.current = this.buildCurrent();
     this.buildGodRays(QUALITY_PRESETS.high.godRays);
@@ -241,19 +245,39 @@ export class UnderwaterScene {
     this.quality = level;
     this.preset = QUALITY_PRESETS[level];
     if (persist) localStorage.setItem(QUALITY_KEY, level);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.preset.pixelRatioCap));
+    this.applyPixelRatio();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = this.preset.shadows;
-    const shadowSize = level === "high" ? 2048 : 1024;
+    const shadowSize = Math.max(1, this.preset.shadowMapSize);
     if (this.keyLight.shadow.mapSize.x !== shadowSize) {
       this.keyLight.shadow.map?.dispose();
       this.keyLight.shadow.map = null;
       this.keyLight.shadow.mapSize.set(shadowSize, shadowSize);
     }
+    this.scene.fog = level === "low" ? null : new THREE.FogExp2(0x06344a, 0.02);
+    this.renderer.toneMapping = level === "low" ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
     this.scene.environmentIntensity = level === "low" ? 0.42 : 0.58;
     this.keyLight.castShadow = this.preset.shadows;
     this.shaderCaustics.visible = false;
-    this.causticSeabed.visible = this.preset.caustics;
+    this.causticSeabed.visible = this.preset.caustics && this.quality !== "low";
+    if (this.reef) {
+      this.reef.visible = true;
+      this.reef.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const current = mesh.material as THREE.MeshLambertMaterial;
+        if (this.quality === "low" && !(current instanceof THREE.MeshBasicMaterial)) {
+          mesh.userData.reefLambert = current;
+          mesh.material = new THREE.MeshBasicMaterial({ color: current.color });
+        } else if (this.quality !== "low" && mesh.userData.reefLambert) {
+          mesh.material = mesh.userData.reefLambert;
+        }
+      });
+    }
+    this.snow.visible = this.preset.marineSnow > 0 && this.quality !== "low";
+    this.current.visible = true;
+    const contact = this.carrier.getObjectByName("contact-shadow");
+    if (contact) contact.visible = true;
     (this.causticSeabed.material as THREE.MeshBasicMaterial).opacity = level === "low" ? 0.28 : 0.34;
     this.causticUniforms.uCausticStrength.value = this.preset.caustics ? (level === "low" ? 0.28 : 0.42) : 0;
     this.syncEnvironmentMaterials();
@@ -266,6 +290,7 @@ export class UnderwaterScene {
   }
 
   async loadModels(): Promise<void> {
+    await MeshoptSimplifier.ready;
     const loads = MODEL_FILES.map(async (file) => {
       const gltf = await this.loader.loadAsync(`/models/${file}`);
       this.loadedModels.add(file);
@@ -339,6 +364,9 @@ export class UnderwaterScene {
         }
       });
       if (state.status === "docked") this.clearTrail(drone);
+      drone.root.traverse((obj) => {
+        if (obj.userData.biolume) obj.visible = this.quality !== "low";
+      });
     }
   }
 
@@ -358,14 +386,18 @@ export class UnderwaterScene {
     this.controls.target.lerp(this.followTarget, 0.08);
     this.controls.update();
     const renderStart = performance.now();
-    if (this.composer && (this.preset.bloom || this.preset.ambientOcclusion || this.preset.colorGrade)) {
+    this.renderer.info.reset();
+    if (this.composer) {
       this.composer.render();
+      this.renderPasses = this.composer.passes.length;
     } else {
       this.renderer.render(this.scene, this.camera);
+      this.renderPasses = 1;
     }
     this.lastRenderMs = performance.now() - renderStart;
     this.drawCalls = this.renderer.info.render.calls;
     this.triangles = this.renderer.info.render.triangles;
+    this.pixelRatio = this.renderer.getPixelRatio();
     this.lastUpdateMs = performance.now() - updateStart;
     this.frames += 1;
     const now = performance.now();
@@ -479,13 +511,14 @@ export class UnderwaterScene {
       if (!mesh.isMesh || mesh.userData.biolume) return;
       mesh.castShadow = this.preset.shadows;
       mesh.receiveShadow = true;
+      if (drone) mesh.userData.drone = true;
       if (!mesh.userData.pbr) this.cacheMaterials(mesh);
       const source = mesh.userData.pbr as PbrSource | undefined;
       if (!source) return;
       for (const texture of [source.map, source.normalMap, source.roughnessMap, source.metalnessMap, source.aoMap, source.emissiveMap]) {
         if (!texture) continue;
         if (texture === source.map || texture === source.emissiveMap) texture.colorSpace = THREE.SRGBColorSpace;
-        texture.anisotropy = this.maxAnisotropy;
+        texture.anisotropy = this.quality === "low" ? 1 : this.maxAnisotropy;
         texture.needsUpdate = true;
       }
       const params = {
@@ -502,19 +535,22 @@ export class UnderwaterScene {
         envMapIntensity: drone ? 0.48 : 0.58,
         normalScale: new THREE.Vector2(1, 1),
       };
+      const previous = mesh.material;
       const material = this.quality === "low"
-        ? new THREE.MeshLambertMaterial({
+        ? new THREE.MeshBasicMaterial({
             map: source.map,
             color: source.color,
-            emissive: source.emissive,
-            emissiveMap: source.emissiveMap,
-            emissiveIntensity: 0.35,
           })
         : this.preset.clearcoat
           ? new THREE.MeshPhysicalMaterial({ ...params, clearcoat: 0.48, clearcoatRoughness: 0.18 })
           : new THREE.MeshStandardMaterial(params);
       if (this.quality !== "low" && this.preset.caustics) applyShellCaustics(material, this.causticUniforms);
       mesh.material = material;
+      this.applyLowLod(mesh);
+      if (previous && previous !== material) {
+        const list = Array.isArray(previous) ? previous : [previous];
+        for (const old of list) old.dispose();
+      }
     });
   }
 
@@ -692,7 +728,7 @@ export class UnderwaterScene {
       if (this.trailDir.lengthSq() < 1e-6) this.trailDir.set(0, 0, 1);
       this.trailDir.normalize();
       this.trailSide.crossVectors(this.trailDir, this.upAxis).normalize();
-      const width = 0.2 * (1 - i / segments) + 0.045;
+      const width = 0.52 * (1 - i / segments) + 0.14;
       verts.setXYZ(i * 2, px + this.trailSide.x * width, py + 0.02, pz + this.trailSide.z * width);
       verts.setXYZ(i * 2 + 1, px - this.trailSide.x * width, py + 0.02, pz - this.trailSide.z * width);
       const fade = 0.28 + (1 - i / segments) * 0.72;
@@ -745,7 +781,7 @@ export class UnderwaterScene {
     const map = (this.floorMesh.material as THREE.MeshLambertMaterial).map ?? makeSandTexture();
     const previous = this.floorMesh.material as THREE.Material;
     this.floorMesh.material = this.quality === "low"
-      ? new THREE.MeshLambertMaterial({ map, color: 0x8aa090 })
+      ? new THREE.MeshBasicMaterial({ color: 0x6d8b78 })
       : new THREE.MeshStandardMaterial({
           map,
           color: 0x8aa090,
@@ -754,6 +790,7 @@ export class UnderwaterScene {
           envMapIntensity: 0.35,
         });
     this.floorMesh.receiveShadow = true;
+    this.floorMesh.visible = true;
     previous.dispose();
   }
 
@@ -783,6 +820,7 @@ export class UnderwaterScene {
   }
 
   private floorMesh: THREE.Mesh | null = null;
+  private reef: THREE.Group | null = null;
 
   private buildSeafloor(): void {
     const floor = new THREE.Mesh(
@@ -803,6 +841,7 @@ export class UnderwaterScene {
     );
     contact.rotation.x = -Math.PI / 2;
     contact.position.y = 0.03;
+    contact.name = "contact-shadow";
     this.carrier.add(contact);
   }
 
@@ -900,8 +939,81 @@ export class UnderwaterScene {
   private resize(): void {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.preset.pixelRatioCap));
+    this.applyPixelRatio();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.composer?.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  frameForCapture(): void {
+    this.camera.position.set(-12.2, 8.4, 17.0);
+    this.controls.target.copy(this.carrier.position).add(new THREE.Vector3(0.2, 0.1, 0));
+    this.controls.update();
+  }
+
+  private readonly fullIndices = new WeakMap<THREE.BufferGeometry, THREE.BufferAttribute>();
+  private readonly lowIndices = new WeakMap<THREE.BufferGeometry, THREE.BufferAttribute>();
+
+  private applyLowLod(mesh: THREE.Mesh): void {
+    const geometry = mesh.geometry;
+    if (!geometry?.index || mesh.userData.biolume) return;
+    if (!this.fullIndices.has(geometry)) this.fullIndices.set(geometry, geometry.index);
+    const fullIndex = this.fullIndices.get(geometry)!;
+    if (this.quality !== "low") {
+      geometry.setIndex(fullIndex);
+      return;
+    }
+    if (!this.lowIndices.has(geometry)) {
+      const position = geometry.getAttribute("position");
+      const uv = geometry.getAttribute("uv");
+      const normal = geometry.getAttribute("normal");
+      const indices = Uint32Array.from(fullIndex.array as ArrayLike<number>);
+      const positions = new Float32Array(position.count * 3);
+      for (let i = 0; i < position.count; i++) {
+        positions[i * 3] = position.getX(i);
+        positions[i * 3 + 1] = position.getY(i);
+        positions[i * 3 + 2] = position.getZ(i);
+      }
+      const droneMesh = mesh.userData.drone === true;
+      const ratio = droneMesh ? 0.12 : 0.34;
+      const target = Math.max(droneMesh ? 600 : 2400, Math.floor(indices.length * ratio / 3) * 3);
+      let simplified: Uint32Array;
+      try {
+        if (droneMesh) {
+          simplified = MeshoptSimplifier.simplifySloppy(indices, positions, 3, null, target, 0.3)[0];
+        } else if (uv && normal) {
+          const attributes = new Float32Array(position.count * 5);
+          for (let i = 0; i < position.count; i++) {
+            attributes[i * 5] = normal.getX(i);
+            attributes[i * 5 + 1] = normal.getY(i);
+            attributes[i * 5 + 2] = normal.getZ(i);
+            attributes[i * 5 + 3] = uv.getX(i);
+            attributes[i * 5 + 4] = uv.getY(i);
+          }
+          simplified = MeshoptSimplifier.simplifyWithAttributes(
+            indices,
+            positions,
+            3,
+            attributes,
+            5,
+            [0.5, 0.5, 0.5, 0.15, 0.15],
+            null,
+            target,
+            0.08,
+          )[0];
+        } else {
+          simplified = MeshoptSimplifier.simplify(indices, positions, 3, target, 0.08)[0];
+        }
+      } catch {
+        simplified = MeshoptSimplifier.simplify(indices, positions, 3, target, 0.08)[0];
+      }
+      this.lowIndices.set(geometry, new THREE.Uint32BufferAttribute(new Uint32Array(simplified), 1));
+    }
+    geometry.setIndex(this.lowIndices.get(geometry)!);
+  }
+
+  private applyPixelRatio(): void {
+    const ratio = Math.max(1, Math.min(window.devicePixelRatio || 1, this.preset.pixelRatioCap));
+    this.renderer.setPixelRatio(ratio);
+    this.pixelRatio = ratio;
   }
 }

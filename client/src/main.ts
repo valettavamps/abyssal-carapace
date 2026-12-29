@@ -68,6 +68,7 @@ async function probeQuality(): Promise<void> {
   });
   const measured = samples.filter((fps) => fps > 0);
   const probeFps = measured.length ? measured.reduce((a, b) => a + b, 0) / measured.length : scene.fps;
+  if (localStorage.getItem("abyssal-carapace-quality")) return;
   if (probeFps > 0 && probeFps < 30 && scene.getQuality() !== "low") {
     scene.setQuality("low", false);
     syncQualityButtons();
@@ -138,7 +139,17 @@ declare global {
       playerId: string;
       getSnapshot: () => PlayerSnapshot | null;
       getFps: () => number;
-      getRenderStats: () => { ms: number; updateMs: number; calls: number; triangles: number };
+      getRenderStats: () => {
+        ms: number;
+        updateMs: number;
+        calls: number;
+        triangles: number;
+        passes: number;
+        pixelRatio: number;
+        bufferWidth: number;
+        bufferHeight: number;
+      };
+      frameForCapture: () => void;
       getLoadedModels: () => string[];
       getConsoleErrors: () => string[];
       getWebglErrors: () => string[];
@@ -160,9 +171,13 @@ window.__ABYSSAL__ = {
         updateMs: scene.lastUpdateMs,
         calls: scene.drawCalls,
         triangles: scene.triangles,
+        passes: scene.renderPasses,
+        pixelRatio: scene.pixelRatio,
+        bufferWidth: scene.renderer.domElement.width,
+        bufferHeight: scene.renderer.domElement.height,
       }),
-
-  getLoadedModels: () => [...scene.loadedModels],
+      frameForCapture: () => scene.frameForCapture(),
+      getLoadedModels: () => [...scene.loadedModels],
   getConsoleErrors: () => consoleErrors,
   getWebglErrors: () => scene.webglErrors,
       act,

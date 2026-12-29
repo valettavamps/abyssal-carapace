@@ -3,11 +3,16 @@ import { QUALITY_PRESETS, detectQuality, resolveQuality } from "../src/index.js"
 
 describe("graphics quality presets and auto-detect", () => {
   it("defines Low / Medium / High with increasing visual cost", () => {
-    expect(QUALITY_PRESETS.low.pixelRatioCap).toBeGreaterThanOrEqual(0.2);
+    expect(QUALITY_PRESETS.low.pixelRatioCap).toBeGreaterThanOrEqual(1);
     expect(QUALITY_PRESETS.low.pixelRatioCap).toBeLessThan(QUALITY_PRESETS.medium.pixelRatioCap);
-    expect(QUALITY_PRESETS.low.pixelRatioCap).toBeLessThan(QUALITY_PRESETS.high.pixelRatioCap);
+    expect(QUALITY_PRESETS.medium.pixelRatioCap).toBeLessThan(QUALITY_PRESETS.high.pixelRatioCap);
+    expect(QUALITY_PRESETS.low.shadowMapSize).toBeLessThan(QUALITY_PRESETS.medium.shadowMapSize);
+    expect(QUALITY_PRESETS.medium.shadowMapSize).toBeLessThan(QUALITY_PRESETS.high.shadowMapSize);
+    expect(QUALITY_PRESETS.low.marineSnow).toBeLessThan(QUALITY_PRESETS.medium.marineSnow);
+    expect(QUALITY_PRESETS.medium.marineSnow).toBeLessThan(QUALITY_PRESETS.high.marineSnow);
     expect(QUALITY_PRESETS.low.bloom).toBe(false);
-    expect(QUALITY_PRESETS.low.caustics).toBe(true);
+    expect(QUALITY_PRESETS.low.caustics).toBe(false);
+    expect(QUALITY_PRESETS.medium.caustics).toBe(true);
     expect(QUALITY_PRESETS.high.bloom).toBe(true);
     expect(QUALITY_PRESETS.high.ambientOcclusion).toBe(true);
     expect(QUALITY_PRESETS.high.shadows).toBe(true);

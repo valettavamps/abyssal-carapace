@@ -4,6 +4,7 @@ export type QualityLevel = (typeof QUALITY_LEVELS)[number];
 export interface QualityPreset {
   level: QualityLevel;
   pixelRatioCap: number;
+  shadowMapSize: number;
   shadows: boolean;
   bloom: boolean;
   ambientOcclusion: boolean;
@@ -20,22 +21,24 @@ export interface QualityPreset {
 export const QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
   low: {
     level: "low",
-    pixelRatioCap: 0.23,
+    pixelRatioCap: 1,
+    shadowMapSize: 0,
     shadows: false,
     bloom: false,
     ambientOcclusion: false,
     colorGrade: false,
     vignette: true,
-    caustics: true,
+    caustics: false,
     clearcoat: false,
-    marineSnow: 64,
+    marineSnow: 0,
     trailSegments: 8,
-    bubbleParticles: 28,
-    godRays: 2,
+    bubbleParticles: 0,
+    godRays: 0,
   },
   medium: {
     level: "medium",
     pixelRatioCap: 1.25,
+    shadowMapSize: 1024,
     shadows: true,
     bloom: true,
     ambientOcclusion: false,
@@ -51,6 +54,7 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
   high: {
     level: "high",
     pixelRatioCap: 2,
+    shadowMapSize: 2048,
     shadows: true,
     bloom: true,
     ambientOcclusion: true,
