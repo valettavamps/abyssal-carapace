@@ -1,4 +1,6 @@
 import { carrierSpeed, droneWingCap } from "./bays.js";
+import { parseCosmeticSkinPayload } from "./cosmetics.js";
+import { toGameplayStats } from "./gameplay.js";
 import { currentLevel } from "./skills.js";
 import { DRONE_ROLES, type GameAction, type PlayerState } from "./types.js";
 import { distance } from "./world.js";
@@ -13,7 +15,9 @@ export interface PacketReject {
     | "replayed_seq"
     | "out_of_order_seq"
     | "unowned_drone"
-    | "invalid_packet";
+    | "invalid_packet"
+    | "smuggled_skin_stats"
+    | "invalid_skin";
 }
 
 export interface PacketAccept {
@@ -51,7 +55,7 @@ export function validateClientPacket(
     if (!action.position) return reject("invalid_packet", "position required");
     if (player.nav.mode === "jumping") return { ok: true };
     const elapsedSec = Math.max(0.25, (now - (player.updatedAt || now)) / 1000);
-    const allowed = carrierSpeed(player);
+    const allowed = carrierSpeed(toGameplayStats(player));
     const maxDist = allowed * elapsedSec + SPEED_SLACK;
     const dist = distance(player.position, action.position);
     if (dist > maxDist) {
@@ -94,6 +98,23 @@ export function validateClientPacket(
     }
     if (action.inviteeId != null && !/^[a-zA-Z0-9_-]{3,80}$/.test(action.inviteeId)) {
       return reject("forged_id", "Forged player id");
+    }
+  }
+
+  if (action.type === "grantSkin") {
+    try {
+      parseCosmeticSkinPayload(
+        action.skin ?? {
+          skinId: action.skinId,
+          slot: action.slot,
+          color: action.color,
+          patternId: action.patternId,
+        },
+      );
+    } catch (err) {
+      const code = err instanceof Error ? ((err as Error & { code?: string }).code ?? "invalid_skin") : "invalid_skin";
+      const reason = err instanceof Error ? err.message : "Invalid skin payload";
+      return reject(code === "smuggled_skin_stats" ? "smuggled_skin_stats" : "invalid_skin", reason);
     }
   }
 

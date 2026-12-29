@@ -11,6 +11,7 @@ import {
   runAc3Fixture,
   runAc4Fixture,
   runAc5Fixture,
+  runAc6Fixture,
   injectWorldClock,
   resolveWorldNow,
   vulnerabilityWindow,
@@ -57,7 +58,7 @@ export class PlayerCarrierEngine {
     return snapshotPlayer(ticked.player, now, ticked.world);
   }
 
-  async act(playerId: string, action: GameAction): Promise<PlayerSnapshot> {
+  async act(playerId: string, action: GameAction, options: { allowCosmeticGrant?: boolean } = {}): Promise<PlayerSnapshot> {
     const loaded = await this.loadOrCreate(playerId);
     const world = await this.loadWorld();
     const now = resolveWorldNow(world, this.now());
@@ -65,6 +66,11 @@ export class PlayerCarrierEngine {
     if (!packet.ok) {
       const err = new Error(packet.reason) as Error & { code?: string };
       err.code = packet.code;
+      throw err;
+    }
+    if ((action.type === "grantSkin" || action.type === "unequipSkin") && !options.allowCosmeticGrant) {
+      const err = new Error("Cosmetic grants are local/dev only") as Error & { code?: string };
+      err.code = "local_grant_only";
       throw err;
     }
     const next = applyWorldAction(loaded, world, action, now);
@@ -126,6 +132,10 @@ export class WorldEngine {
 
   fixtureAc5() {
     return runAc5Fixture();
+  }
+
+  fixtureAc6() {
+    return runAc6Fixture();
   }
 
   async setClock(desiredNow: number | null) {

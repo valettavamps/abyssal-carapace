@@ -1,4 +1,5 @@
 import { carrierSpeed } from "./bays.js";
+import { toGameplayStats } from "./gameplay.js";
 import { applyWorldAction, createPlayer, defaultOverviewFor, snapshotPlayer, tickPlayer } from "./player.js";
 import { emptyWorldSocial, type WorldSocialState } from "./guild.js";
 import { anomaliesForZone, defaultOverview } from "./exploration.js";
@@ -46,8 +47,8 @@ export function runAc3Fixture(now0 = 1_000_000): Ac3FixtureResult {
   let world = emptyWorldSocial();
   let empty = createPlayer("fixture-empty", now0);
   let loaded = makeLoadedHauler(createPlayer("fixture-loaded", now0), now0);
-  const emptySpeed = carrierSpeed(empty);
-  const loadedSpeed = carrierSpeed(loaded);
+  const emptySpeed = carrierSpeed(toGameplayStats(empty));
+  const loadedSpeed = carrierSpeed(toGameplayStats(loaded));
   const hops = ["sunlit-channel", "twilight-shelf", "twilight-canyon", "abyss-trench"];
   const emptyRun = traverse(empty, world, now0, hops);
   empty = emptyRun.player;
@@ -223,7 +224,7 @@ function traverse(
     if (!currentDef) throw new Error(`No current from ${player.zoneId} to ${dest}`);
     const gate = currentGate(currentDef, player.zoneId);
     player = { ...player, position: { ...gate } };
-    const speed = carrierSpeed(player);
+    const speed = carrierSpeed(toGameplayStats(player));
     const jumped = applyWorldAction(player, world, { type: "jumpCurrent", toZoneId: dest }, now);
     player = jumped.player;
     world = jumped.world;

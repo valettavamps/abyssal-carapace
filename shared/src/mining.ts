@@ -1,5 +1,6 @@
 import { BASE_MINING_RATE, CORAL_NODE_ID } from "./constants.js";
 import { cargoCapacity } from "./bays.js";
+import { toGameplayStats, type GameplayStatView } from "./gameplay.js";
 import { currentLevel } from "./skills.js";
 import type { MiningState, PlayerState } from "./types.js";
 
@@ -12,10 +13,14 @@ export function emptyMining(now: number): MiningState {
   };
 }
 
-export function miningRate(state: PlayerState, harvestBonus = 1): number {
-  const husbandry = currentLevel(state.skills, "hatchery_management");
-  const drones = currentLevel(state.skills, "drone_operation");
+export function miningRate(stats: GameplayStatView, harvestBonus = 1): number {
+  const husbandry = currentLevel(stats.skills, "hatchery_management");
+  const drones = currentLevel(stats.skills, "drone_operation");
   return Math.round(BASE_MINING_RATE * (1 + husbandry * 0.08 + drones * 0.05) * harvestBonus * 100) / 100;
+}
+
+export function miningRateOf(player: PlayerState, harvestBonus = 1): number {
+  return miningRate(toGameplayStats(player), harvestBonus);
 }
 
 export function applyMining(state: PlayerState, now: number, harvestBonus = 1): PlayerState {
@@ -26,9 +31,10 @@ export function applyMining(state: PlayerState, now: number, harvestBonus = 1): 
   }
   const elapsedSec = Math.max(0, (now - mining.lastTickAt) / 1000);
   if (elapsedSec <= 0) return state;
-  const capacity = cargoCapacity(state);
+  const stats = toGameplayStats(state);
+  const capacity = cargoCapacity(stats);
   const room = Math.max(0, capacity - state.coralOre);
-  const gained = Math.min(room, miningRate(state, harvestBonus) * elapsedSec);
+  const gained = Math.min(room, miningRate(stats, harvestBonus) * elapsedSec);
   const coralOre = Math.round((state.coralOre + gained) * 1000) / 1000;
   mining.harvestedTotal = Math.round((mining.harvestedTotal + gained) * 1000) / 1000;
   mining.lastTickAt = now;
@@ -39,7 +45,7 @@ export function applyMining(state: PlayerState, now: number, harvestBonus = 1): 
 export function startMining(state: PlayerState, now: number): PlayerState {
   const miner = state.drones.miner;
   if (miner.status === "docked") throw new Error("Launch the Coral-Reef Miner before harvesting");
-  if (cargoCapacity(state) - state.coralOre <= 0) throw new Error("Cargo hold is full");
+  if (cargoCapacity(toGameplayStats(state)) - state.coralOre <= 0) throw new Error("Cargo hold is full");
   return {
     ...state,
     mining: { ...state.mining, active: true, lastTickAt: now, nodeId: CORAL_NODE_ID },

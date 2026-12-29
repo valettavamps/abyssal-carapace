@@ -12,6 +12,8 @@ import {
   type GameAction,
   type PlayerSnapshot,
   type SkillTreeId,
+  SKIN_CATALOG,
+  equippedSkinCount,
   zoneById,
   zoneMap,
 } from "@abyssal/shared";
@@ -38,6 +40,7 @@ export function renderHud(el: HTMLElement, snapshot: PlayerSnapshot | null, fps:
     <span>Hull <b>${Math.round(snapshot.combat?.hull ?? 0)}</b></span>
     <span>Shield <b>${Math.round(snapshot.combat?.shield ?? 0)}</b></span>
     <span>Guard <b>${Math.round(snapshot.combat?.guardHp ?? 0)}</b></span>
+    <span>Wallet <b id="hud-wallet">none</b></span>
   `;
 }
 
@@ -111,6 +114,19 @@ export function renderLeft(el: HTMLElement, snapshot: PlayerSnapshot | null, han
         <button data-attack-outpost="1">Attack outpost</button>
       </div>
     </div>
+    <h2>Cosmetic Skins</h2>
+    <div class="card" id="skin-panel">
+      <p class="muted">Visual only. No combat, shield, speed, training, or mining change. Guest play needs no wallet.</p>
+      <div class="row"><span>Equipped</span><span class="pill">${equippedSkinCount(snapshot.cosmetics)} / 5</span></div>
+      ${SKIN_CATALOG.filter((skin) => skin.skinId !== "standard-cyan")
+        .map((skin) => `<div class="row"><span>${skin.slot}</span><span class="pill">${snapshot.cosmetics?.[slotKey(skin.slot)]?.skinId ?? "unskinned"}</span></div>`)
+        .join("")}
+      ${
+        isLocalHost()
+          ? `<div class="row"><button class="amber" data-grant-skins="1">Local grant all slots</button><button data-clear-skins="1">Clear skins</button></div>`
+          : `<p class="muted">Wallet-linked equips land in a later gate. Core play stays free.</p>`
+      }
+    </div>
     <h2>Sonar Overview</h2>
     <p class="muted">${snapshot.zone.name} · ${snapshot.zone.security}-sec · depth ${snapshot.zone.depth} m</p>
     <div class="card" id="overview-list">
@@ -181,6 +197,12 @@ export function renderLeft(el: HTMLElement, snapshot: PlayerSnapshot | null, han
         bayIndex: Number(btn.dataset.fit),
         fitting: btn.dataset.fitting as BayFitting,
       });
+  });
+  el.querySelector<HTMLButtonElement>("[data-grant-skins]")?.addEventListener("click", () => {
+    void grantAllLocalSkins(snapshot.playerId).then(() => handlers.act({ type: "tick", ticks: 1 }));
+  });
+  el.querySelector<HTMLButtonElement>("[data-clear-skins]")?.addEventListener("click", () => {
+    void handlers.act({ type: "unequipSkin", slot: "carapace" });
   });
   el.querySelector<HTMLButtonElement>("[data-sweep]")!.onclick = () => handlers.act({ type: "sweep" });
   el.querySelector<HTMLButtonElement>("[data-home]")!.onclick = () => handlers.act({ type: "fastTravelHome" });
@@ -419,6 +441,29 @@ export function renderRight(el: HTMLElement, snapshot: PlayerSnapshot | null, ha
 
 function roman(level: number): string {
   return ["0", "I", "II", "III", "IV", "V"][level] ?? String(level);
+}
+
+function slotKey(slot: string): "carapace" | "droneBay" | "drone" | "cargoPod" | "station" {
+  if (slot === "drone_bay") return "droneBay";
+  if (slot === "cargo_pod") return "cargoPod";
+  if (slot === "station") return "station";
+  if (slot === "drone") return "drone";
+  return "carapace";
+}
+
+function isLocalHost(): boolean {
+  return location.hostname === "127.0.0.1" || location.hostname === "localhost";
+}
+
+async function grantAllLocalSkins(playerId: string): Promise<void> {
+  await fetch("/api/fixtures/grant-skin", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      playerId,
+      skins: SKIN_CATALOG.filter((skin) => skin.skinId !== "standard-cyan"),
+    }),
+  });
 }
 
 export { SKILL_CATALOG };

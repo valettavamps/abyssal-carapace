@@ -1,4 +1,13 @@
 import { activeDroneCount, droneBayCount, droneWingCap, defaultBays, deriveStats, fitBay } from "./bays.js";
+import { toGameplayStats } from "./gameplay.js";
+import {
+  applyCosmeticSkin,
+  clearCosmeticSlot,
+  emptyCosmetics,
+  isSkinSlot,
+  normalizeCosmetics,
+  parseCosmeticSkinPayload,
+} from "./cosmetics.js";
 import {
   MANUAL_PRICE,
   ORE_SELL_PRICE,
@@ -128,6 +137,7 @@ export function createPlayer(playerId: string, now: number): PlayerState {
     aggression: null,
     lastFastTravelHome: null,
     combat: defaultCombatState(),
+    cosmetics: emptyCosmetics(),
   };
 }
 
@@ -149,6 +159,7 @@ export function normalizePlayer(state: PlayerState, now: number): PlayerState {
     aggression: state.aggression ?? null,
     lastFastTravelHome: state.lastFastTravelHome ?? null,
     combat: state.combat ?? defaultCombatState(state),
+    cosmetics: normalizeCosmetics(state.cosmetics),
   };
 }
 
@@ -213,7 +224,7 @@ function applyOneTick(state: PlayerState, world: WorldSocialState, now: number):
       dockedAt: null,
     };
   } else if (next.nav.mode !== "idle" && next.nav.mode !== "jumping") {
-    const speed = deriveStats(next, miningRate(next)).speed;
+    const speed = deriveStats(toGameplayStats(next), miningRate(toGameplayStats(next))).speed;
     const moved = applyNavTick(next.position, next.nav, speed);
     const zone = zoneById(next.zoneId);
     next = {
@@ -247,7 +258,7 @@ export function snapshotPlayer(
     ...player,
     guildId: guild?.id ?? player.guildId,
     serverNow: now,
-    derived: deriveStats(player, miningRate(player, harvestBonus)),
+    derived: deriveStats(toGameplayStats(player), miningRate(toGameplayStats(player), harvestBonus)),
     training: activeTraining(player.skills, now),
     zone: {
       id: zone.id,
@@ -476,7 +487,7 @@ export function applyWorldAction(
         throw new Error("Move to the current jump spot first");
       }
       const dest = currentDestination(currentDef, next.zoneId);
-      const speed = deriveStats(next, miningRate(next)).speed;
+      const speed = deriveStats(toGameplayStats(next), miningRate(toGameplayStats(next))).speed;
       const ticks = travelTicks(currentDef.length, speed);
       return {
         player: {
@@ -667,6 +678,20 @@ export function applyWorldAction(
         ],
       };
       return { player: next, world: social };
+    }
+    case "grantSkin": {
+      const payload = action.skin ?? {
+        skinId: action.skinId,
+        slot: action.slot,
+        color: action.color,
+        patternId: action.patternId,
+      };
+      const skin = parseCosmeticSkinPayload(payload);
+      return { player: { ...next, cosmetics: applyCosmeticSkin(next.cosmetics, skin) }, world: social };
+    }
+    case "unequipSkin": {
+      if (!isSkinSlot(action.slot)) throw new Error("slot required");
+      return { player: { ...next, cosmetics: clearCosmeticSlot(next.cosmetics, action.slot) }, world: social };
     }
     case "hatchBackup": {
       next = hatchBackupShell(next, now);

@@ -16,6 +16,7 @@ import {
   detectQuality,
   resolveDroneGlow,
   resolveQuality,
+  type CosmeticLoadout,
   zoneById,
   type BaySlot,
   type DroneRole,
@@ -126,6 +127,9 @@ export class UnderwaterScene {
 
   private maxAnisotropy = 1;
   private carrierVisual: THREE.Object3D | null = null;
+  private compareVisual: THREE.Object3D | null = null;
+  private compareLock = false;
+  private appliedCarapaceSkin = "";
   private crackLines: THREE.LineSegments | null = null;
   private otherCarriers = new Map<string, THREE.Object3D>();
   private wreckMeshes = new Map<string, THREE.Object3D>();
@@ -387,14 +391,16 @@ export class UnderwaterScene {
       this.carrier.position.set(snapshot.position.x, Math.max(snapshot.position.y, 2.4), snapshot.position.z);
     }
     this.syncPods(snapshot.bays);
+    this.applyCosmetics(snapshot.cosmetics);
     this.syncCombatVisuals(snapshot);
     for (const drone of this.drones) {
       const state = snapshot.drones[drone.role];
       const visible = !this.hideCaptureActors && state.status !== "docked";
       if (drone.root.visible !== visible) drone.root.visible = visible;
       const glow = resolveDroneGlow(state.glow);
-      if (drone.glowColor.getHexString() !== new THREE.Color(glow.color).getHexString()) {
-        drone.glowColor.set(glow.color);
+      const glowColor = snapshot.cosmetics?.drone?.color ?? glow.color;
+      if (drone.glowColor.getHexString() !== new THREE.Color(glowColor).getHexString()) {
+        drone.glowColor.set(glowColor);
         drone.root.traverse((obj) => {
           const mesh = obj as THREE.Mesh;
           if (mesh.userData.biolume && mesh.material instanceof THREE.MeshBasicMaterial) {
@@ -806,6 +812,62 @@ export class UnderwaterScene {
     });
   }
 
+  private applyCosmetics(loadout: CosmeticLoadout | undefined): void {
+    if (this.compareLock) return;
+    const carapace = loadout?.carapace?.color ?? "";
+    if (this.carrierVisual && carapace !== this.appliedCarapaceSkin) {
+      this.tintObject(this.carrierVisual, carapace || null);
+      this.appliedCarapaceSkin = carapace;
+    }
+    const podColor = loadout?.cargoPod?.color ?? null;
+    for (const pod of this.pods) {
+      if (pod.visible) this.tintObject(pod, podColor);
+    }
+  }
+
+  private tintObject(root: THREE.Object3D, color: string | null): void {
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || mesh.userData.biolume) return;
+      const material = mesh.material as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | THREE.MeshBasicMaterial;
+      if (!material || !("color" in material)) return;
+      if (!mesh.userData.baseColor) mesh.userData.baseColor = material.color.clone();
+      if (color) material.color.set(color);
+      else material.color.copy(mesh.userData.baseColor as THREE.Color);
+    });
+  }
+
+  showCompareCarriers(): void {
+    if (!this.carrierVisual) return;
+    this.compareLock = true;
+    if (!this.compareVisual) {
+      this.compareVisual = this.cloneWithMaterials(this.carrierVisual);
+      this.scene.add(this.compareVisual);
+    }
+    this.compareVisual.visible = true;
+    this.compareVisual.position.copy(this.carrier.position).add(new THREE.Vector3(11.5, 0, 0));
+    this.compareVisual.rotation.copy(this.carrier.rotation);
+    this.compareVisual.scale.copy(this.carrierVisual.scale);
+    this.tintObject(this.carrierVisual, null);
+    this.tintObject(this.compareVisual, "#ff6a3d");
+  }
+
+  hideCompareCarriers(): void {
+    this.compareLock = false;
+    if (this.compareVisual) this.compareVisual.visible = false;
+    this.appliedCarapaceSkin = "";
+  }
+
+  private cloneWithMaterials(root: THREE.Object3D): THREE.Object3D {
+    const cloned = root.clone(true);
+    cloned.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.material) return;
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map((mat) => mat.clone()) : mesh.material.clone();
+    });
+    return cloned;
+  }
+
   private steer(dt: number): void {
     const speed = this.getCarrierSpeed();
     const forward = new THREE.Vector3();
@@ -1188,6 +1250,7 @@ export class UnderwaterScene {
   }
 
   frameShot(shot: string): void {
+    if (shot !== "ac6-compare") this.hideCompareCarriers();
     const zone = zoneById(this.zoneId);
     this.captureLock = shot !== "carrier" && shot !== "ui";
     this.controls.maxPolarAngle = this.captureLock ? Math.PI * 0.92 : Math.PI * 0.49;
@@ -1225,6 +1288,12 @@ export class UnderwaterScene {
     } else if (shot === "map") {
       this.camera.position.set(0, 16, 28);
       this.controls.target.set(0, 2.2, -8);
+    } else if (shot === "ac6-compare") {
+      this.showCompareCarriers();
+      this.camera.fov = 48;
+      this.camera.updateProjectionMatrix();
+      this.camera.position.copy(this.carrier.position).add(new THREE.Vector3(5.6, 6.4, 20.5));
+      this.controls.target.copy(this.carrier.position).add(new THREE.Vector3(5.6, 0.6, 0));
     } else if (shot === "combat" || shot === "wreck" || shot === "guard") {
       this.camera.position.copy(this.carrier.position).add(new THREE.Vector3(12.4, 6.2, 9.4));
       this.controls.target.copy(this.carrier.position);
@@ -1232,6 +1301,7 @@ export class UnderwaterScene {
       this.camera.position.set(2.2, 8.4, -18);
       this.controls.target.set(0, 2.2, -32);
     } else {
+      this.hideCompareCarriers();
       this.captureLock = false;
       this.controls.maxPolarAngle = Math.PI * 0.49;
       this.hideCaptureActors = false;

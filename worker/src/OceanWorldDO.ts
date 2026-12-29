@@ -38,6 +38,9 @@ export class OceanWorldDO extends DurableObject<Env> {
       if (request.method === "GET" && url.pathname.endsWith("/fixture-ac5")) {
         return json(this.engine.fixtureAc5());
       }
+      if (request.method === "GET" && url.pathname.endsWith("/fixture-ac6")) {
+        return json(this.engine.fixtureAc6());
+      }
       if (request.method === "POST" && url.pathname.endsWith("/clock")) {
         const body = (await request.json()) as { now?: number | null };
         return json(await this.engine.setClock(body.now ?? null));

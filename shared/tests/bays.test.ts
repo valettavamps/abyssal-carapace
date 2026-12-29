@@ -5,6 +5,7 @@ import {
   carrierSpeed,
   createPlayer,
   injectManual,
+  toGameplayStats,
 } from "../src/index.js";
 
 describe("4 modular bays, cargo pods, and loaded-hauler speed", () => {
@@ -29,13 +30,13 @@ describe("4 modular bays, cargo pods, and loaded-hauler speed", () => {
       ...player,
       skills: injectManual(player.skills, hauling.id),
     };
-    const baseCap = cargoCapacity(player);
-    const baseSpeed = carrierSpeed(player);
+    const baseCap = cargoCapacity(toGameplayStats(player));
+    const baseSpeed = carrierSpeed(toGameplayStats(player));
     player = applyAction(player, { type: "fitBay", bayIndex: 3, fitting: "cargo_pod" }, 2);
-    expect(cargoCapacity(player)).toBe(baseCap + 90);
-    expect(carrierSpeed(player)).toBeLessThan(baseSpeed);
-    const unloaded = carrierSpeed(player);
-    player = { ...player, coralOre: cargoCapacity(player) };
-    expect(carrierSpeed(player)).toBeLessThan(unloaded);
+    expect(cargoCapacity(toGameplayStats(player))).toBe(baseCap + 90);
+    expect(carrierSpeed(toGameplayStats(player))).toBeLessThan(baseSpeed);
+    const unloaded = carrierSpeed(toGameplayStats(player));
+    player = { ...player, coralOre: cargoCapacity(toGameplayStats(player)) };
+    expect(carrierSpeed(toGameplayStats(player))).toBeLessThan(unloaded);
   });
 });

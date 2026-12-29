@@ -1,5 +1,6 @@
 import { PlayerCarrierDO } from "./PlayerCarrierDO.js";
 import { OceanWorldDO } from "./OceanWorldDO.js";
+import { isLocalGrantHost } from "@abyssal/shared";
 import type { Env } from "./env.js";
 
 export { PlayerCarrierDO, OceanWorldDO };
@@ -19,7 +20,7 @@ export default {
     }
 
     if (url.pathname === "/api/health") {
-      return withCors(json({ ok: true, service: "coratide", gate: 2, title: "Coratide" }));
+      return withCors(json({ ok: true, service: "coratide", gate: 3, title: "Coratide", walletRequired: false }));
     }
 
     const world = () => env.OCEAN_WORLD.get(env.OCEAN_WORLD.idFromName("coratide-world"));
@@ -46,6 +47,44 @@ export default {
       const dest = new URL(request.url);
       dest.pathname = "/fixture-ac5";
       return withCors(await world().fetch(new Request(dest.toString(), request)));
+    }
+
+    if (url.pathname === "/api/fixtures/ac6-zero-p2w") {
+      const dest = new URL(request.url);
+      dest.pathname = "/fixture-ac6";
+      return withCors(await world().fetch(new Request(dest.toString(), request)));
+    }
+
+    if (url.pathname === "/api/fixtures/grant-skin") {
+      if (!isLocalGrantHost(url.hostname)) {
+        return withCors(json({ error: "Cosmetic grants are local/dev only" }, 403));
+      }
+      if (request.method !== "POST") {
+        return withCors(json({ error: "POST required" }, 405));
+      }
+      const body = (await request.json()) as { playerId?: string; skin?: unknown; skins?: unknown[] };
+      const playerId = body.playerId ?? "";
+      if (!/^[a-zA-Z0-9_-]{3,80}$/.test(playerId)) {
+        return withCors(json({ error: "Invalid player id" }, 400));
+      }
+      const stub = env.PLAYER_CARRIER.get(env.PLAYER_CARRIER.idFromName(playerId));
+      const skins = Array.isArray(body.skins) ? body.skins : body.skin != null ? [body.skin] : [];
+      let last: unknown = null;
+      for (const skin of skins) {
+        const dest = new URL(request.url);
+        dest.pathname = "/action";
+        dest.searchParams.set("playerId", playerId);
+        const response = await stub.fetch(
+          new Request(dest.toString(), {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ type: "grantSkin", skin }),
+          }),
+        );
+        last = await response.json();
+        if (!response.ok) return withCors(json(last, response.status));
+      }
+      return withCors(json(last ?? { error: "skin required" }, last ? 200 : 400));
     }
 
     if (url.pathname === "/api/fixtures/clock") {
@@ -81,6 +120,17 @@ export default {
         dest.pathname = "/action";
       } else {
         dest.pathname = "/state";
+      }
+      if (request.method === "POST") {
+        const clone = request.clone();
+        try {
+          const action = (await clone.json()) as { type?: string };
+          if ((action.type === "grantSkin" || action.type === "unequipSkin") && !isLocalGrantHost(url.hostname)) {
+            return withCors(json({ error: "Cosmetic grants are local/dev only", code: "local_grant_only" }, 403));
+          }
+        } catch {
+          // engine validates malformed packets
+        }
       }
       const forwarded = new Request(dest.toString(), request);
       const response = await stub.fetch(forwarded);
