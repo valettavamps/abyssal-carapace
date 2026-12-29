@@ -6,7 +6,7 @@ describe("PlayerCarrierEngine persistence and offline training", () => {
   it("persists mining, breeding, manuals, bays, and restores after reload", async () => {
     const storage = new MemoryStorage();
     let now = 1_000_000;
-    const engine = new PlayerCarrierEngine(storage, () => now);
+    const engine = new PlayerCarrierEngine(storage, () => now, storage);
 
     await engine.act("guest-persist", { type: "claimStarter" });
     let snap = await engine.snapshot("guest-persist");
@@ -30,7 +30,7 @@ describe("PlayerCarrierEngine persistence and offline training", () => {
     expect(beforeReload.derived.cargoPodCount).toBe(1);
     expect(beforeReload.training?.progress).toBeGreaterThan(0.3);
 
-    const reloaded = new PlayerCarrierEngine(storage, () => now + 2000);
+    const reloaded = new PlayerCarrierEngine(storage, () => now + 2000, storage);
     const after = await reloaded.snapshot("guest-persist");
     expect(after.coralOre).toBeGreaterThanOrEqual(beforeReload.coralOre);
     expect(after.hatchery.pilots.map((p) => p.id)).toEqual(beforeReload.hatchery.pilots.map((p) => p.id));
@@ -45,7 +45,7 @@ describe("PlayerCarrierEngine persistence and offline training", () => {
   it("completes Level I from offline elapsed server time", async () => {
     const storage = new MemoryStorage();
     let now = 5_000_000;
-    const engine = new PlayerCarrierEngine(storage, () => now);
+    const engine = new PlayerCarrierEngine(storage, () => now, storage);
     await engine.act("guest-train", { type: "claimStarter" });
     const snap = await engine.snapshot("guest-train");
     const weapons = snap.skills.manuals.find((m) => m.treeId === "weapons")!;

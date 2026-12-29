@@ -1,7 +1,8 @@
 import { PlayerCarrierDO } from "./PlayerCarrierDO.js";
+import { OceanWorldDO } from "./OceanWorldDO.js";
 import type { Env } from "./env.js";
 
-export { PlayerCarrierDO };
+export { PlayerCarrierDO, OceanWorldDO };
 
 const CORS = {
   "access-control-allow-origin": "*",
@@ -18,7 +19,34 @@ export default {
     }
 
     if (url.pathname === "/api/health") {
-      return withCors(json({ ok: true, service: "abyssal-carapace", gate: 1 }));
+      return withCors(json({ ok: true, service: "coratide", gate: 2, title: "Coratide" }));
+    }
+
+    const world = () => env.OCEAN_WORLD.get(env.OCEAN_WORLD.idFromName("coratide-world"));
+
+    if (url.pathname === "/api/world/map" || url.pathname === "/api/world/state") {
+      const dest = new URL(request.url);
+      dest.pathname = "/state";
+      return withCors(await world().fetch(new Request(dest.toString(), request)));
+    }
+
+    if (url.pathname === "/api/fixtures/ac3-traversal") {
+      const dest = new URL(request.url);
+      dest.pathname = "/fixture";
+      return withCors(await world().fetch(new Request(dest.toString(), request)));
+    }
+
+    const overviewMatch = url.pathname.match(/^\/api\/player\/([^/]+)\/overview$/);
+    if (overviewMatch) {
+      const playerId = decodeURIComponent(overviewMatch[1] ?? "");
+      if (!/^[a-zA-Z0-9_-]{3,80}$/.test(playerId)) {
+        return withCors(json({ error: "Invalid player id" }, 400));
+      }
+      const stub = env.PLAYER_CARRIER.get(env.PLAYER_CARRIER.idFromName(playerId));
+      const dest = new URL(request.url);
+      dest.searchParams.set("playerId", playerId);
+      dest.pathname = "/overview";
+      return withCors(await stub.fetch(new Request(dest.toString(), request)));
     }
 
     const playerMatch = url.pathname.match(/^\/api\/player\/([^/]+)(?:\/(state|action))?$/);
@@ -49,7 +77,7 @@ export default {
       return env.ASSETS.fetch(request);
     }
 
-    return new Response("Abyssal Carapace worker", { status: 200 });
+    return new Response("Coratide worker", { status: 200 });
   },
 };
 

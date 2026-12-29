@@ -5,9 +5,14 @@ compatibility_flags = ["nodejs_compat"]
 
 [durable_objects]
 bindings = [
-  { name = "PLAYER_CARRIER", class_name = "PlayerCarrierDO" }
+  { name = "PLAYER_CARRIER", class_name = "PlayerCarrierDO" },
+  { name = "OCEAN_WORLD", class_name = "OceanWorldDO" }
 ]
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["PlayerCarrierDO"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["OceanWorldDO"]

@@ -1,11 +1,16 @@
 import {
-  applyAction,
+  applyWorldAction,
   createPlayer,
+  emptyWorldSocial,
+  normalizePlayer,
   snapshotPlayer,
   tickPlayer,
+  zoneMap,
+  runAc3Fixture,
   type GameAction,
   type PlayerSnapshot,
   type PlayerState,
+  type WorldSocialState,
 } from "@abyssal/shared";
 
 export interface StorageLike {
@@ -14,35 +19,85 @@ export interface StorageLike {
 }
 
 const STATE_KEY = "player-state";
+const WORLD_KEY = "world-social";
 
 export class PlayerCarrierEngine {
   constructor(
     private readonly storage: StorageLike,
     private readonly now: () => number = () => Date.now(),
+    private readonly worldStorage: StorageLike = storage,
   ) {}
 
   async loadOrCreate(playerId: string): Promise<PlayerState> {
     const existing = await this.storage.get<PlayerState>(STATE_KEY);
-    if (existing) return existing;
+    if (existing) return normalizePlayer(existing, this.now());
     const created = createPlayer(playerId, this.now());
     await this.storage.put(STATE_KEY, created);
     return created;
   }
 
+  async loadWorld(): Promise<WorldSocialState> {
+    return (await this.worldStorage.get<WorldSocialState>(WORLD_KEY)) ?? emptyWorldSocial();
+  }
+
   async snapshot(playerId: string): Promise<PlayerSnapshot> {
     const now = this.now();
     const loaded = await this.loadOrCreate(playerId);
-    const ticked = tickPlayer(loaded, now);
-    await this.storage.put(STATE_KEY, ticked);
-    return snapshotPlayer(ticked, now);
+    const world = await this.loadWorld();
+    const ticked = tickPlayer(loaded, now, world);
+    await this.storage.put(STATE_KEY, ticked.player);
+    await this.worldStorage.put(WORLD_KEY, ticked.world);
+    return snapshotPlayer(ticked.player, now, ticked.world);
   }
 
   async act(playerId: string, action: GameAction): Promise<PlayerSnapshot> {
     const now = this.now();
     const loaded = await this.loadOrCreate(playerId);
-    const next = applyAction(loaded, action, now);
-    await this.storage.put(STATE_KEY, next);
-    return snapshotPlayer(next, now);
+    const world = await this.loadWorld();
+    const next = applyWorldAction(loaded, world, action, now);
+    await this.storage.put(STATE_KEY, next.player);
+    await this.worldStorage.put(WORLD_KEY, next.world);
+    return snapshotPlayer(next.player, now, next.world);
+  }
+
+  async defaultOverview(playerId: string) {
+    const snap = await this.snapshot(playerId);
+    const player = await this.loadOrCreate(playerId);
+    return {
+      zoneId: snap.zoneId,
+      overview: snap.overview,
+      discoveredAnomalyIds: player.discoveredAnomalyIds,
+    };
+  }
+}
+
+export class WorldEngine {
+  constructor(
+    private readonly storage: StorageLike,
+    private readonly now: () => number = () => Date.now(),
+  ) {}
+
+  async load(): Promise<WorldSocialState> {
+    return (await this.storage.get<WorldSocialState>(WORLD_KEY)) ?? emptyWorldSocial();
+  }
+
+  async save(world: WorldSocialState): Promise<void> {
+    await this.storage.put(WORLD_KEY, world);
+  }
+
+  async snapshot() {
+    const world = await this.load();
+    return {
+      serverNow: this.now(),
+      map: zoneMap(),
+      guilds: world.guilds,
+      guildBookmarks: world.guildBookmarks,
+      wardenLog: world.wardenLog,
+    };
+  }
+
+  fixture() {
+    return runAc3Fixture(this.now());
   }
 }
 

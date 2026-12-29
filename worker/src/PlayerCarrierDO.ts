@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import type { GameAction } from "@abyssal/shared";
+import type { GameAction, WorldSocialState } from "@abyssal/shared";
 import { PlayerCarrierEngine } from "./engine.js";
 import type { Env } from "./env.js";
 
@@ -8,12 +8,34 @@ export class PlayerCarrierDO extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.engine = new PlayerCarrierEngine({
-      get: <T>(key: string) => this.ctx.storage.get<T>(key),
-      put: async <T>(key: string, value: T) => {
-        await this.ctx.storage.put(key, value);
+    const worldStub = () => env.OCEAN_WORLD.get(env.OCEAN_WORLD.idFromName("coratide-world"));
+    this.engine = new PlayerCarrierEngine(
+      {
+        get: <T>(key: string) => this.ctx.storage.get<T>(key),
+        put: async <T>(key: string, value: T) => {
+          await this.ctx.storage.put(key, value);
+        },
       },
-    });
+      () => Date.now(),
+      {
+        get: async <T>(key: string) => {
+          if (key !== "world-social") return this.ctx.storage.get<T>(key);
+          const res = await worldStub().fetch("https://world/world");
+          return (await res.json()) as T;
+        },
+        put: async <T>(key: string, value: T) => {
+          if (key !== "world-social") {
+            await this.ctx.storage.put(key, value);
+            return;
+          }
+          await worldStub().fetch("https://world/world", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(value as WorldSocialState),
+          });
+        },
+      },
+    );
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -24,6 +46,10 @@ export class PlayerCarrierDO extends DurableObject<Env> {
       if (request.method === "GET" && url.pathname.endsWith("/state")) {
         const snapshot = await this.engine.snapshot(playerId);
         return json(snapshot);
+      }
+
+      if (request.method === "GET" && url.pathname.endsWith("/overview")) {
+        return json(await this.engine.defaultOverview(playerId));
       }
 
       if (request.method === "POST" && url.pathname.endsWith("/action")) {
@@ -37,6 +63,12 @@ export class PlayerCarrierDO extends DurableObject<Env> {
       const message = err instanceof Error ? err.message : "Unknown error";
       return json({ error: message }, 400);
     }
+  }
+
+  override async alarm(): Promise<void> {
+    const playerId = (await this.ctx.storage.get<string>("player-id")) ?? "guest";
+    await this.engine.snapshot(playerId);
+    await this.ctx.storage.setAlarm(Date.now() + 1000);
   }
 }
 

@@ -104,6 +104,17 @@ export interface PlayerState {
   drones: Record<DroneRole, DroneState>;
   mining: MiningState;
   position: { x: number; y: number; z: number };
+  zoneId: string;
+  nav: import("./navigation.js").NavState;
+  lastNavTickAt: number;
+  discoveredAnomalyIds: string[];
+  personalBookmarks: import("./exploration.js").Bookmark[];
+  guildId: string | null;
+  docked: boolean;
+  dockedAt: string | null;
+  eggSlots: import("./home.js").EggSlot[];
+  aggression: import("./security.js").AggressionState | null;
+  lastFastTravelHome: { x: number; y: number; z: number } | null;
 }
 
 export interface DerivedStats {
@@ -123,6 +134,16 @@ export interface PlayerSnapshot extends PlayerState {
   serverNow: number;
   derived: DerivedStats;
   training: SkillProgress | null;
+  overview: import("./exploration.js").OverviewEntry[];
+  zone: {
+    id: string;
+    name: string;
+    band: string;
+    security: string;
+    shoreDistance: number;
+    depth: number;
+  };
+  guildBookmarks: import("./exploration.js").Bookmark[];
 }
 
 export interface BreedOdds {
@@ -151,7 +172,21 @@ export type ActionType =
   | "assignMiner"
   | "stopMining"
   | "sellOre"
-  | "setPosition";
+  | "setPosition"
+  | "approach"
+  | "orbit"
+  | "slipstream"
+  | "stopNav"
+  | "jumpCurrent"
+  | "sweep"
+  | "saveBookmark"
+  | "createGuild"
+  | "joinGuild"
+  | "aggress"
+  | "fastTravelHome"
+  | "dock"
+  | "undock"
+  | "tick";
 
 export interface GameAction {
   type: ActionType;
@@ -168,4 +203,15 @@ export interface GameAction {
   amount?: number;
   position?: { x: number; y: number; z: number };
   seed?: number;
+  targetId?: string;
+  range?: number;
+  currentId?: string;
+  toZoneId?: string;
+  bookmarkName?: string;
+  bookmarkScope?: "personal" | "guild";
+  anomalyId?: string;
+  guildId?: string;
+  guildName?: string;
+  ticks?: number;
+  landmarkId?: string;
 }

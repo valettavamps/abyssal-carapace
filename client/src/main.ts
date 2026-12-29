@@ -1,7 +1,7 @@
 import "./style.css";
 import { fetchState, getOrCreatePlayerId, sendAction } from "./api.js";
 import { UnderwaterScene } from "./scene.js";
-import { renderHud, renderLeft, renderRight } from "./ui.js";
+import { renderContextMenu, renderHud, renderLeft, renderRight, renderZoneMap } from "./ui.js";
 import type { GameAction, PlayerSnapshot, QualityLevel } from "@abyssal/shared";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#viewport")!;
@@ -10,6 +10,8 @@ const left = document.querySelector<HTMLElement>("#left-panel")!;
 const right = document.querySelector<HTMLElement>("#right-panel")!;
 const status = document.querySelector<HTMLElement>("#status-bar")!;
 const qualityToggle = document.querySelector<HTMLElement>("#quality-toggle")!;
+const zoneMapEl = document.querySelector<HTMLElement>("#zone-map")!;
+const contextMenu = document.querySelector<HTMLElement>("#context-menu")!;
 
 const consoleErrors: string[] = [];
 const origError = console.error.bind(console);
@@ -25,6 +27,7 @@ const scene = new UnderwaterScene(canvas);
 const selected = { a: "", b: "" };
 let snapshot: PlayerSnapshot | null = null;
 let lastError = "";
+let lastPaintKey = "";
 
 async function refresh(): Promise<void> {
   snapshot = await fetchState(playerId);
@@ -33,6 +36,9 @@ async function refresh(): Promise<void> {
 
 async function act(action: GameAction): Promise<void> {
   try {
+    if (action.type === "saveBookmark" && action.bookmarkScope === "guild" && !snapshot?.guildId) {
+      snapshot = await sendAction(playerId, { type: "createGuild", guildName: "Reef Compact" });
+    }
     snapshot = await sendAction(playerId, action);
     scene.applySnapshot(snapshot);
     lastError = "";
@@ -43,19 +49,53 @@ async function act(action: GameAction): Promise<void> {
   }
 }
 
+function openMenu(landmarkId: string, x: number, y: number): void {
+  renderContextMenu(contextMenu, landmarkId, x, y, { act });
+}
+
+function paintKey(next: PlayerSnapshot | null): string {
+  if (!next) return "";
+  return [
+    next.zoneId,
+    next.coralOre,
+    next.credits,
+    next.docked,
+    next.guildId ?? "",
+    next.nav?.mode ?? "",
+    next.derived.speed,
+    next.derived.cargoUsed,
+    next.overview.map((entry) => entry.id).join(","),
+    Object.values(next.drones)
+      .map((drone) => drone.status)
+      .join(","),
+    next.bays.map((bay) => bay.fitting).join(","),
+    next.skills.manuals.map((manual) => `${manual.id}:${manual.injected}`).join(","),
+    next.training ? `${next.training.skillId}:${Math.round(next.training.remainingMs / 1000)}` : "",
+    next.mining.active,
+    next.hatchery.pilots.length,
+    next.personalBookmarks?.length ?? 0,
+    next.guildBookmarks?.length ?? 0,
+  ].join("|");
+}
+
 function paint(): void {
   renderHud(hud, snapshot, scene.fps);
-  renderLeft(left, snapshot, { act });
-  renderRight(right, snapshot, { act }, selected);
+  const key = paintKey(snapshot);
+  if (key !== lastPaintKey) {
+    renderLeft(left, snapshot, { act, onLandmarkMenu: openMenu });
+    renderRight(right, snapshot, { act }, selected);
+    renderZoneMap(zoneMapEl, snapshot);
+    lastPaintKey = key;
+  }
   if (snapshot) {
     status.textContent = lastError
       ? lastError
-      : `Guest ${playerId} · ore ${snapshot.coralOre.toFixed(1)} · pilots ${snapshot.hatchery.pilots.length}/12 · models ${scene.loadedModels.size}/7`;
+      : `Guest ${playerId} · ${snapshot.zone.name} · ore ${snapshot.coralOre.toFixed(1)} · models ${scene.loadedModels.size}`;
   }
 }
 
 async function probeQuality(): Promise<void> {
-  if (localStorage.getItem("abyssal-carapace-quality")) return;
+  if (localStorage.getItem("coratide-quality") || localStorage.getItem("abyssal-carapace-quality")) return;
   const samples: number[] = [];
   const started = performance.now();
   await new Promise<void>((resolve) => {
@@ -68,7 +108,7 @@ async function probeQuality(): Promise<void> {
   });
   const measured = samples.filter((fps) => fps > 0);
   const probeFps = measured.length ? measured.reduce((a, b) => a + b, 0) / measured.length : scene.fps;
-  if (localStorage.getItem("abyssal-carapace-quality")) return;
+  if (localStorage.getItem("coratide-quality") || localStorage.getItem("abyssal-carapace-quality")) return;
   if (probeFps > 0 && probeFps < 30 && scene.getQuality() !== "low") {
     scene.setQuality("low", false);
     syncQualityButtons();
@@ -90,7 +130,8 @@ qualityToggle.querySelectorAll<HTMLButtonElement>("[data-quality]").forEach((btn
 });
 
 async function boot(): Promise<void> {
-  status.textContent = "Loading Sunlit Shallows and .glb roster…";
+  status.textContent = "Loading Coratide waters and .glb roster…";
+  scene.onContextLandmark = openMenu;
   await scene.loadModels();
   syncQualityButtons();
   await refresh();
@@ -101,7 +142,9 @@ async function boot(): Promise<void> {
   const loop = (now: number) => {
     scene.update();
     if (now - lastHud > 250) {
-      renderHud(hud, snapshot, scene.fps);
+      const meter = hud.querySelector("#fps-meter");
+      if (meter) meter.textContent = String(scene.fps);
+      else renderHud(hud, snapshot, scene.fps);
       lastHud = now;
     }
     requestAnimationFrame(loop);
@@ -122,7 +165,10 @@ async function boot(): Promise<void> {
 
   setInterval(() => {
     if (!snapshot) return;
+    if (snapshot.nav?.mode && snapshot.nav.mode !== "idle") return;
     const pos = scene.carrierPosition();
+    const drift = Math.hypot(pos.x - snapshot.position.x, pos.y - snapshot.position.y, pos.z - snapshot.position.z);
+    if (drift < 0.35) return;
     sendAction(playerId, { type: "setPosition", position: pos }).catch(() => undefined);
   }, 2000);
 }
@@ -160,6 +206,9 @@ declare global {
       setQuality: (level: QualityLevel) => void;
       getQuality: () => QualityLevel;
       getDetectedQuality: () => QualityLevel;
+      frameShot: (shot: string) => void;
+      openMenu: (landmarkId: string, x: number, y: number) => void;
+      getWorldModels: () => string[];
     };
   }
 }
@@ -192,5 +241,11 @@ window.__ABYSSAL__ = {
       },
       getQuality: () => scene.getQuality(),
       getDetectedQuality: () => scene.getDetectedQuality(),
-
+      frameShot: (shot) => {
+        document.body.classList.toggle("capture-clean", shot !== "ui" && shot !== "map" && shot !== "overview" && shot !== "anomaly");
+        document.body.classList.toggle("capture-map", shot === "map");
+        scene.frameShot(shot);
+      },
+      openMenu,
+      getWorldModels: () => scene.loadedWorldModels(),
     };
