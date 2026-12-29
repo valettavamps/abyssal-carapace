@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Coratide — a sunlit shallows carrier, drone wing, and hatchery." />
+    <title>Coratide</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="viewport"></canvas>
+      <header id="topbar">
+        <div class="brand">
+          <strong>Coratide</strong>
+          <span>Sunlit Shallows · Gate 1</span>
+        </div>
+        <div id="hud-stats" class="hud-stats"></div>
+        <div id="quality-toggle" class="quality-toggle" aria-label="Graphics quality">
+          <button data-quality="low">Low</button>
+          <button data-quality="medium">Medium</button>
+          <button data-quality="high">High</button>
+        </div>
+      </header>
+      <aside id="left-panel" class="panel"></aside>
+      <aside id="right-panel" class="panel"></aside>
+      <footer id="status-bar">Connecting to carrier link…</footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

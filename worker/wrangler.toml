@@ -1,0 +1,13 @@
+name = "abyssal-carapace"
+main = "src/index.ts"
+compatibility_date = "2024-12-30"
+compatibility_flags = ["nodejs_compat"]
+
+[durable_objects]
+bindings = [
+  { name = "PLAYER_CARRIER", class_name = "PlayerCarrierDO" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PlayerCarrierDO"]
