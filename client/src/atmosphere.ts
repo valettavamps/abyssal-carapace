@@ -45,6 +45,48 @@ export function makeSoftSprite(): THREE.CanvasTexture {
   return texture;
 }
 
+export function makeCausticTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+  const image = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x / size) * Math.PI * 2;
+      const v = (y / size) * Math.PI * 2;
+      let px = u;
+      let py = v;
+      let c = 0;
+      for (let n = 0; n < 4; n++) {
+        const t = 0.7 + n * 0.37;
+        const nx = px + Math.cos(t - px) + Math.sin(t + py);
+        const ny = py + Math.sin(t - py) + Math.cos(t + px);
+        px = nx;
+        py = ny;
+        const denom = Math.hypot(Math.sin(px + t) * 18, Math.cos(py + t) * 18) + 0.35;
+        c += 1 / denom;
+      }
+      c = Math.pow(Math.max(0, c * 0.42 - 0.18), 2.4);
+      const light = Math.min(1, c);
+      const i = (y * size + x) * 4;
+      image.data[i] = 150 + light * 90;
+      image.data[i + 1] = 220 + light * 30;
+      image.data[i + 2] = 255;
+      image.data[i + 3] = Math.floor(light * 210);
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(7, 7);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
 export function makeSandTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
@@ -162,7 +204,7 @@ export function buildGodRay(index: number): THREE.Mesh {
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uOpacity: { value: 0.055 },
+      uOpacity: { value: 0.07 },
       uSeed: { value: index * 1.7 },
     },
     transparent: true,
@@ -182,52 +224,60 @@ export function buildGodRay(index: number): THREE.Mesh {
       uniform float uSeed;
       varying vec2 vUv;
       void main() {
-        float edge = smoothstep(0.0, 0.28, vUv.x) * smoothstep(1.0, 0.72, vUv.x);
-        float vertical = smoothstep(0.0, 0.18, vUv.y) * smoothstep(1.0, 0.42, vUv.y);
-        float shimmer = 0.75 + 0.25 * sin(uTime * 0.7 + uSeed + vUv.y * 6.0);
-        float alpha = edge * vertical * uOpacity * shimmer;
-        gl_FragColor = vec4(0.55, 0.82, 0.98, alpha);
+        float edge = smoothstep(0.0, 0.5, vUv.x) * smoothstep(1.0, 0.5, vUv.x);
+        float vertical = smoothstep(0.0, 0.16, vUv.y) * smoothstep(1.0, 0.18, vUv.y);
+        float core = pow(edge, 1.6);
+        float shimmer = 0.82 + 0.18 * sin(uTime * 0.45 + uSeed + vUv.y * 3.2);
+        float alpha = core * vertical * uOpacity * shimmer;
+        gl_FragColor = vec4(0.62, 0.86, 1.0, alpha);
       }
     `,
   });
-  const ray = new THREE.Mesh(new THREE.PlaneGeometry(2.4 + (index % 3) * 0.4, 22), material);
-  ray.position.set(-12 + index * 4.4, 11.4, -4 + (index % 3) * 2.2);
-  ray.rotation.z = -0.22 + index * 0.025;
-  ray.rotation.y = 0.35;
+  const ray = new THREE.Mesh(new THREE.PlaneGeometry(5.6 + (index % 3) * 1.1, 26), material);
+  ray.position.set(-14 + index * 5.1, 12.2, -6 + (index % 3) * 3.4);
+  ray.rotation.z = -0.28 + index * 0.03;
+  ray.rotation.y = 0.42;
   return ray;
 }
 
 export function buildReef(): THREE.Group {
   const reef = new THREE.Group();
   const buckets = new Map<string, { material: THREE.Material; geos: THREE.BufferGeometry[] }>();
-  const rockMat = new THREE.MeshLambertMaterial({ color: 0x5c5848 });
-  const sandRock = new THREE.MeshLambertMaterial({ color: 0x6a624c });
+  const rockMat = new THREE.MeshLambertMaterial({ color: 0x3d4a42 });
+  const sandRock = new THREE.MeshLambertMaterial({ color: 0x4a4638 });
   const coralMats = [
-    new THREE.MeshLambertMaterial({ color: 0xb85a32, emissive: 0x3a1408, emissiveIntensity: 0.18 }),
-    new THREE.MeshLambertMaterial({ color: 0x8a3d62, emissive: 0x2a1020, emissiveIntensity: 0.2 }),
-    new THREE.MeshLambertMaterial({ color: 0xc46a48, emissive: 0x40180c, emissiveIntensity: 0.16 }),
-    new THREE.MeshLambertMaterial({ color: 0x2f8f86, emissive: 0x0c3a38, emissiveIntensity: 0.22 }),
+    new THREE.MeshLambertMaterial({ color: 0x8d4a32, emissive: 0x2a1008, emissiveIntensity: 0.12 }),
+    new THREE.MeshLambertMaterial({ color: 0x6e3a52, emissive: 0x220814, emissiveIntensity: 0.12 }),
+    new THREE.MeshLambertMaterial({ color: 0x9a6238, emissive: 0x2a1608, emissiveIntensity: 0.1 }),
+    new THREE.MeshLambertMaterial({ color: 0x2a6a62, emissive: 0x082824, emissiveIntensity: 0.14 }),
+    new THREE.MeshLambertMaterial({ color: 0x7a6840, emissive: 0x221808, emissiveIntensity: 0.08 }),
   ];
-  const glowMat = new THREE.MeshBasicMaterial({ color: 0x5cefff });
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0x7af4ff });
 
   const placements: Array<[number, number, number]> = [
-    [7.2, -3.6, 2.3],
-    [11.6, -1.4, 1.9],
-    [5.4, -7.6, 2.5],
-    [-8.4, -6.8, 1.8],
-    [14.2, -6.6, 1.6],
-    [-10.8, 3.8, 1.7],
-    [2.8, 13.2, 1.5],
-    [15.0, 2.8, 1.9],
-    [-3.2, -11.2, 1.5],
-    [8.8, 7.6, 1.45],
+    [7.2, -3.6, 2.5],
+    [11.6, -1.4, 2.1],
+    [5.4, -7.6, 2.7],
+    [-8.4, -6.8, 2.0],
+    [14.2, -6.6, 1.8],
+    [-10.8, 3.8, 1.9],
+    [2.8, 13.2, 1.7],
+    [15.0, 2.8, 2.1],
+    [-3.2, -11.2, 1.7],
+    [8.8, 7.6, 1.65],
+    [-6.2, 9.4, 1.8],
+    [12.4, 8.8, 1.55],
+    [-13.6, -1.6, 1.7],
+    [3.6, -13.4, 1.6],
   ];
 
   const push = (key: string, material: THREE.Material, geometry: THREE.BufferGeometry, matrix: THREE.Matrix4) => {
-    const geo = geometry.clone();
+    const cloned = geometry.clone();
+    const geo = cloned.index ? cloned.toNonIndexed() : cloned;
     geo.applyMatrix4(matrix);
     const bucket = buckets.get(key) ?? { material, geos: [] };
     bucket.geos.push(geo);
+    if (geo !== cloned) cloned.dispose();
     buckets.set(key, bucket);
   };
 
@@ -237,29 +287,34 @@ export function buildReef(): THREE.Group {
       new THREE.Quaternion(),
       new THREE.Vector3(scale, scale, scale),
     );
-    const rockGeo = new THREE.IcosahedronGeometry(1.15, 0);
+    const rockGeo = new THREE.IcosahedronGeometry(1.15, 1);
     const rockMatrix = cluster.clone().multiply(
-      new THREE.Matrix4().compose(new THREE.Vector3(0, 0.18, 0), new THREE.Quaternion(), new THREE.Vector3(1.5, 0.42, 1.25)),
+      new THREE.Matrix4().compose(new THREE.Vector3(0, 0.12, 0), new THREE.Quaternion(), new THREE.Vector3(1.35, 0.32, 1.15)),
     );
     push(i % 2 === 0 ? "rock" : "sand", i % 2 === 0 ? rockMat : sandRock, rockGeo, rockMatrix);
-    const branches = 4 + (i % 3);
+    const branches = 6 + (i % 3);
     for (let b = 0; b < branches; b++) {
       const matIndex = (i + b) % coralMats.length;
-      addBranch(push, `coral-${matIndex}`, coralMats[matIndex]!, cluster, (b / branches) * Math.PI * 2, 1.05 + (b % 3) * 0.22, 0);
+      addBranch(push, `coral-${matIndex}`, coralMats[matIndex]!, cluster, (b / branches) * Math.PI * 2, 0.82 + (b % 3) * 0.16, 0);
     }
+    const head = new THREE.IcosahedronGeometry(0.28, 1);
+    const headMatrix = cluster.clone().multiply(
+      new THREE.Matrix4().compose(
+        new THREE.Vector3(0.22, 0.72, 0.08),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(0.3, 0.4, 0.2)),
+        new THREE.Vector3(1.05, 0.62, 0.95),
+      ),
+    );
+    push(`coral-${(i + 1) % coralMats.length}`, coralMats[(i + 1) % coralMats.length]!, head, headMatrix);
     if (i % 2 === 0) {
-      const fan = new THREE.CircleGeometry(0.7, 10);
-      const fanMatrix = cluster.clone().multiply(
-        new THREE.Matrix4().compose(
-          new THREE.Vector3(0.4, 1.05, 0.12),
-          new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.6, 0)),
-          new THREE.Vector3(1, 1, 1),
-        ),
+      const plate = new THREE.SphereGeometry(0.34, 8, 6);
+      const plateMatrix = cluster.clone().multiply(
+        new THREE.Matrix4().compose(new THREE.Vector3(-0.3, 0.34, 0.16), new THREE.Quaternion(), new THREE.Vector3(1.15, 0.26, 0.95)),
       );
-      push(`coral-${(i + 1) % coralMats.length}`, coralMats[(i + 1) % coralMats.length]!, fan, fanMatrix);
+      push(`coral-${(i + 2) % coralMats.length}`, coralMats[(i + 2) % coralMats.length]!, plate, plateMatrix);
     }
-    const sparkMatrix = cluster.clone().multiply(new THREE.Matrix4().makeTranslation(0.12, 0.95, 0.08));
-    push("glow", glowMat, new THREE.SphereGeometry(0.08, 8, 6), sparkMatrix);
+    const sparkMatrix = cluster.clone().multiply(new THREE.Matrix4().makeTranslation(0.12, 1.15, 0.08));
+    push("glow", glowMat, new THREE.SphereGeometry(0.1, 8, 6), sparkMatrix);
   });
 
   for (const bucket of buckets.values()) {
@@ -283,8 +338,8 @@ function addBranch(
   height: number,
   depth: number,
 ): void {
-  const radius = 0.09 - depth * 0.02;
-  const geometry = new THREE.CylinderGeometry(radius * 0.7, radius * 1.2, height, 6);
+  const radius = 0.055 - depth * 0.012;
+  const geometry = new THREE.CylinderGeometry(radius * 0.65, radius * 1.15, height, 6);
   const local = new THREE.Matrix4().compose(
     new THREE.Vector3(Math.cos(angle) * (0.22 + depth * 0.1), 0.32 + height * 0.45, Math.sin(angle) * (0.22 + depth * 0.1)),
     new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.sin(angle) * 0.28, 0, Math.cos(angle) * 0.35)),

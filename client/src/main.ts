@@ -112,7 +112,7 @@ async function boot(): Promise<void> {
   setInterval(() => {
     refresh()
       .then(() => {
-      paint();
+        paint();
       })
       .catch((err) => {
         lastError = err instanceof Error ? err.message : String(err);

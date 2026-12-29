@@ -3,6 +3,8 @@ import { QUALITY_PRESETS, detectQuality, resolveQuality } from "../src/index.js"
 
 describe("graphics quality presets and auto-detect", () => {
   it("defines Low / Medium / High with increasing visual cost", () => {
+    expect(QUALITY_PRESETS.low.pixelRatioCap).toBeGreaterThanOrEqual(0.2);
+    expect(QUALITY_PRESETS.low.pixelRatioCap).toBeLessThan(QUALITY_PRESETS.medium.pixelRatioCap);
     expect(QUALITY_PRESETS.low.pixelRatioCap).toBeLessThan(QUALITY_PRESETS.high.pixelRatioCap);
     expect(QUALITY_PRESETS.low.bloom).toBe(false);
     expect(QUALITY_PRESETS.low.caustics).toBe(true);

@@ -27,6 +27,7 @@ import {
   buildGodRay,
   buildReef,
   createCausticUniforms,
+  makeCausticTexture,
   makeSandTexture,
   makeSoftSprite,
   type CausticUniforms,
@@ -160,6 +161,14 @@ export class UnderwaterScene {
   private waterPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.2);
   private readonly carrierForward = new THREE.Vector3(0, 0, 1);
   private readonly sprite = makeSoftSprite();
+  private readonly followTarget = new THREE.Vector3();
+  private readonly droneTarget = new THREE.Vector3();
+  private readonly dronePrev = new THREE.Vector3();
+  private readonly droneFlight = new THREE.Vector3();
+  private readonly droneRear = new THREE.Vector3();
+  private readonly trailSide = new THREE.Vector3();
+  private readonly trailDir = new THREE.Vector3();
+  private readonly upAxis = new THREE.Vector3(0, 1, 0);
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const bootQuality = resolveQuality(localStorage.getItem(QUALITY_KEY), "low");
@@ -171,7 +180,7 @@ export class UnderwaterScene {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.92;
+    this.renderer.toneMappingExposure = 1.02;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.debug.onShaderError = (_gl, _program, vs, fs) => {
       this.webglErrors.push(`shader ${vs} ${fs}`);
@@ -192,8 +201,8 @@ export class UnderwaterScene {
     this.controls.minDistance = 8;
     this.controls.maxPolarAngle = Math.PI * 0.48;
 
-    this.scene.background = new THREE.Color(0x031c2c);
-    this.scene.fog = new THREE.FogExp2(0x04283c, 0.024);
+    this.scene.background = new THREE.Color(0x042433);
+    this.scene.fog = new THREE.FogExp2(0x06344a, 0.02);
 
     this.keyLight = this.buildLights();
     this.buildSeafloor();
@@ -235,12 +244,19 @@ export class UnderwaterScene {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.preset.pixelRatioCap));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = this.preset.shadows;
-    this.scene.environmentIntensity = level === "low" ? 0.38 : 0.52;
+    const shadowSize = level === "high" ? 2048 : 1024;
+    if (this.keyLight.shadow.mapSize.x !== shadowSize) {
+      this.keyLight.shadow.map?.dispose();
+      this.keyLight.shadow.map = null;
+      this.keyLight.shadow.mapSize.set(shadowSize, shadowSize);
+    }
+    this.scene.environmentIntensity = level === "low" ? 0.42 : 0.58;
     this.keyLight.castShadow = this.preset.shadows;
-    this.causticSeabed.visible = this.preset.caustics && this.quality === "low";
     this.shaderCaustics.visible = false;
     this.causticSeabed.visible = this.preset.caustics;
-    this.causticUniforms.uCausticStrength.value = this.preset.caustics ? (level === "low" ? 0.22 : 0.38) : 0;
+    (this.causticSeabed.material as THREE.MeshBasicMaterial).opacity = level === "low" ? 0.28 : 0.34;
+    this.causticUniforms.uCausticStrength.value = this.preset.caustics ? (level === "low" ? 0.28 : 0.42) : 0;
+    this.syncEnvironmentMaterials();
     this.rebuildSnow(this.preset.marineSnow);
     this.refreshMaterials();
     this.rays.forEach((ray, i) => {
@@ -337,7 +353,9 @@ export class UnderwaterScene {
     this.steer(dt);
     this.animateWorld(t);
     this.animateDrones(t, dt);
-    this.controls.target.lerp(this.carrier.position.clone().add(new THREE.Vector3(0, 0.35, 0)), 0.08);
+    this.followTarget.copy(this.carrier.position);
+    this.followTarget.y += 0.35;
+    this.controls.target.lerp(this.followTarget, 0.08);
     this.controls.update();
     const renderStart = performance.now();
     if (this.composer && (this.preset.bloom || this.preset.ambientOcclusion || this.preset.colorGrade)) {
@@ -485,9 +503,15 @@ export class UnderwaterScene {
         normalScale: new THREE.Vector2(1, 1),
       };
       const material = this.quality === "low"
-        ? new THREE.MeshLambertMaterial({ map: source.map, color: source.color })
+        ? new THREE.MeshLambertMaterial({
+            map: source.map,
+            color: source.color,
+            emissive: source.emissive,
+            emissiveMap: source.emissiveMap,
+            emissiveIntensity: 0.35,
+          })
         : this.preset.clearcoat
-          ? new THREE.MeshPhysicalMaterial({ ...params, clearcoat: 0.42, clearcoatRoughness: 0.22 })
+          ? new THREE.MeshPhysicalMaterial({ ...params, clearcoat: 0.48, clearcoatRoughness: 0.18 })
           : new THREE.MeshStandardMaterial(params);
       if (this.quality !== "low" && this.preset.caustics) applyShellCaustics(material, this.causticUniforms);
       mesh.material = material;
@@ -618,21 +642,21 @@ export class UnderwaterScene {
       const radius = status === "mining" ? 6.8 : 5.6 + i * 0.22;
       const speed = status === "mining" ? 0.55 : 0.72;
       const ang = t * speed + drone.phase;
-      const target = new THREE.Vector3(
+      this.droneTarget.set(
         origin.x + Math.cos(ang) * radius,
         origin.y + 0.55 + Math.sin(t * 1.3 + i) * 0.28,
         origin.z + Math.sin(ang) * radius,
       );
-      if (status === "mining") target.set(7.2 + Math.cos(ang) * 1.8, 2.1, -3.2 + Math.sin(ang) * 1.8);
-      const prev = drone.root.position.clone();
-      drone.root.position.lerp(target, 0.08);
-      const flight = drone.root.position.clone().sub(prev);
-      if (flight.lengthSq() > 0.00001) drone.root.rotation.y = Math.atan2(flight.x, flight.z);
+      if (status === "mining") this.droneTarget.set(7.2 + Math.cos(ang) * 1.8, 2.1, -3.2 + Math.sin(ang) * 1.8);
+      this.dronePrev.copy(drone.root.position);
+      drone.root.position.lerp(this.droneTarget, 0.08);
+      this.droneFlight.copy(drone.root.position).sub(this.dronePrev);
+      if (this.droneFlight.lengthSq() > 0.00001) drone.root.rotation.y = Math.atan2(this.droneFlight.x, this.droneFlight.z);
       this.updateTrail(drone);
       if (bubbleCursor < bubbleCap) {
-        const rear = drone.root.position.clone().add(new THREE.Vector3(0, 0.02, -0.35).applyAxisAngle(new THREE.Vector3(0, 1, 0), drone.root.rotation.y));
+        this.droneRear.set(0, 0.02, -0.35).applyAxisAngle(this.upAxis, drone.root.rotation.y).add(drone.root.position);
         const rise = (t * 0.55 + i * 0.2) % 0.7;
-        bubblePos.setXYZ(bubbleCursor, rear.x, rear.y + rise, rear.z);
+        bubblePos.setXYZ(bubbleCursor, this.droneRear.x, this.droneRear.y + rise, this.droneRear.z);
         bubbleCursor += 1;
       }
     });
@@ -649,15 +673,14 @@ export class UnderwaterScene {
       positions[i * 3 + 1] = positions[(i - 1) * 3 + 1]!;
       positions[i * 3 + 2] = positions[(i - 1) * 3 + 2]!;
     }
-    const rear = new THREE.Vector3(0, 0, -0.42).applyAxisAngle(new THREE.Vector3(0, 1, 0), drone.root.rotation.y);
-    positions[0] = drone.root.position.x + rear.x;
-    positions[1] = drone.root.position.y + rear.y;
-    positions[2] = drone.root.position.z + rear.z;
+    this.droneRear.set(0, 0, -0.42).applyAxisAngle(this.upAxis, drone.root.rotation.y);
+    positions[0] = drone.root.position.x + this.droneRear.x;
+    positions[1] = drone.root.position.y + this.droneRear.y;
+    positions[2] = drone.root.position.z + this.droneRear.z;
 
     const geo = drone.trail.geometry;
     const verts = geo.getAttribute("position") as THREE.BufferAttribute;
     const colors = geo.getAttribute("color") as THREE.BufferAttribute;
-    const cam = this.camera.position;
     for (let i = 0; i < segments; i++) {
       const px = positions[i * 3]!;
       const py = positions[i * 3 + 1]!;
@@ -665,13 +688,13 @@ export class UnderwaterScene {
       const next = Math.min(segments - 1, i + 1);
       const dx = positions[next * 3]! - px;
       const dz = positions[next * 3 + 2]! - pz;
-      const dir = new THREE.Vector3(dx, 0, dz);
-      if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
-      dir.normalize();
-      const side = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
-      const width = 0.28 * (1 - i / segments) + 0.06;
-      verts.setXYZ(i * 2, px + side.x * width, py + 0.02, pz + side.z * width);
-      verts.setXYZ(i * 2 + 1, px - side.x * width, py + 0.02, pz - side.z * width);
+      this.trailDir.set(dx, 0, dz);
+      if (this.trailDir.lengthSq() < 1e-6) this.trailDir.set(0, 0, 1);
+      this.trailDir.normalize();
+      this.trailSide.crossVectors(this.trailDir, this.upAxis).normalize();
+      const width = 0.2 * (1 - i / segments) + 0.045;
+      verts.setXYZ(i * 2, px + this.trailSide.x * width, py + 0.02, pz + this.trailSide.z * width);
+      verts.setXYZ(i * 2 + 1, px - this.trailSide.x * width, py + 0.02, pz - this.trailSide.z * width);
       const fade = 0.28 + (1 - i / segments) * 0.72;
       colors.setXYZ(i * 2, drone.glowColor.r * fade, drone.glowColor.g * fade, drone.glowColor.b * fade);
       colors.setXYZ(i * 2 + 1, drone.glowColor.r * fade, drone.glowColor.g * fade, drone.glowColor.b * fade);
@@ -680,63 +703,32 @@ export class UnderwaterScene {
     colors.needsUpdate = true;
     geo.setDrawRange(0, Math.max(0, (segments - 1) * 6));
     drone.trail.visible = true;
-    void cam;
   }
 
   private buildCheapCaustics(): THREE.Mesh {
-    const canvas = document.createElement("canvas");
-    canvas.width = 256;
-    canvas.height = 256;
-    const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "#000000";
-    ctx.fillRect(0, 0, 256, 256);
-    ctx.strokeStyle = "rgba(180, 240, 255, 0.55)";
-    ctx.lineWidth = 1.4;
-    for (let i = 0; i < 28; i++) {
-      ctx.beginPath();
-      const y0 = (i * 19) % 256;
-      ctx.moveTo(0, y0);
-      for (let x = 0; x <= 256; x += 8) {
-        const y = y0 + Math.sin(x * 0.08 + i) * 7 + Math.sin(x * 0.03 + i * 1.7) * 5;
-        ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
-    ctx.globalCompositeOperation = "lighter";
-    ctx.strokeStyle = "rgba(120, 220, 255, 0.28)";
-    for (let i = 0; i < 18; i++) {
-      ctx.beginPath();
-      const x0 = (i * 29) % 256;
-      ctx.moveTo(x0, 0);
-      for (let y = 0; y <= 256; y += 8) {
-        const x = x0 + Math.sin(y * 0.07 + i) * 8;
-        ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.wrapS = THREE.RepeatWrapping;
-    texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(10, 10);
+    const texture = makeCausticTexture();
     this.cheapCausticTexture = texture;
     const mesh = new THREE.Mesh(
-      new THREE.CircleGeometry(46, 48),
+      new THREE.CircleGeometry(46, 64),
       new THREE.MeshBasicMaterial({
         map: texture,
         transparent: true,
-        opacity: 0.16,
+        opacity: 0.32,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
     );
     mesh.rotation.x = -Math.PI / 2;
-    mesh.position.y = 0.045;
+    mesh.position.y = 0.05;
     return mesh;
   }
 
   private animateWorld(t: number): void {
     this.causticUniforms.uTime.value = t;
-    if (this.cheapCausticTexture) this.cheapCausticTexture.offset.set((t * 0.025) % 1, (t * 0.016) % 1);
+    if (this.cheapCausticTexture) {
+      this.cheapCausticTexture.offset.set((t * 0.018) % 1, (t * 0.012) % 1);
+      this.cheapCausticTexture.rotation = Math.sin(t * 0.07) * 0.04;
+    }
     this.snow.position.y = (t * 0.12) % 2.4;
     this.snow.rotation.y = t * 0.015;
     this.current.rotation.z = Math.sin(t * 0.2) * 0.04;
@@ -748,40 +740,63 @@ export class UnderwaterScene {
     });
   }
 
+  private syncEnvironmentMaterials(): void {
+    if (!this.floorMesh) return;
+    const map = (this.floorMesh.material as THREE.MeshLambertMaterial).map ?? makeSandTexture();
+    const previous = this.floorMesh.material as THREE.Material;
+    this.floorMesh.material = this.quality === "low"
+      ? new THREE.MeshLambertMaterial({ map, color: 0x8aa090 })
+      : new THREE.MeshStandardMaterial({
+          map,
+          color: 0x8aa090,
+          roughness: 0.92,
+          metalness: 0.02,
+          envMapIntensity: 0.35,
+        });
+    this.floorMesh.receiveShadow = true;
+    previous.dispose();
+  }
+
   private buildLights(): THREE.DirectionalLight {
-    this.scene.add(new THREE.HemisphereLight(0x8fd4e4, 0x0a2428, 0.72));
-    const key = new THREE.DirectionalLight(0xffe0b0, 1.55);
+    this.scene.add(new THREE.HemisphereLight(0xb7e7f2, 0x143028, 0.88));
+    const key = new THREE.DirectionalLight(0xffe2b8, 1.85);
     key.position.set(-10, 18, 12);
     key.castShadow = false;
     key.shadow.mapSize.set(1024, 1024);
-    key.shadow.bias = -0.0008;
+    key.shadow.bias = -0.0006;
+    key.shadow.normalBias = 0.03;
+    key.shadow.radius = 2.5;
     key.shadow.camera.near = 1;
     key.shadow.camera.far = 56;
-    key.shadow.camera.left = -20;
-    key.shadow.camera.right = 20;
-    key.shadow.camera.top = 20;
-    key.shadow.camera.bottom = -20;
+    key.shadow.camera.left = -22;
+    key.shadow.camera.right = 22;
+    key.shadow.camera.top = 22;
+    key.shadow.camera.bottom = -22;
     this.scene.add(key);
-    const rim = new THREE.DirectionalLight(0x5fe7ff, 0.72);
+    const rim = new THREE.DirectionalLight(0x6aeeff, 0.85);
     rim.position.set(12, 5, -10);
     this.scene.add(rim);
-    const amber = new THREE.PointLight(0xffb15a, 1.4, 16, 2);
+    const amber = new THREE.PointLight(0xffb15a, 1.8, 18, 2);
     amber.position.set(0.4, 3.6, 8.2);
     this.carrier.add(amber);
     return key;
   }
+
+  private floorMesh: THREE.Mesh | null = null;
 
   private buildSeafloor(): void {
     const floor = new THREE.Mesh(
       new THREE.CircleGeometry(58, 72),
       new THREE.MeshLambertMaterial({
         map: makeSandTexture(),
-        color: 0x6d8478,
+        color: 0x8aa090,
       }),
     );
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
+    this.floorMesh = floor;
     this.scene.add(floor);
+    this.syncEnvironmentMaterials();
     const contact = new THREE.Mesh(
       new THREE.CircleGeometry(3.6, 28),
       new THREE.MeshBasicMaterial({ color: 0x021018, transparent: true, opacity: 0.32, depthWrite: false }),
@@ -805,9 +820,9 @@ export class UnderwaterScene {
       new THREE.PointsMaterial({
         map: this.sprite,
         color: 0xd7f6ff,
-        size: 0.16,
+        size: 0.09,
         transparent: true,
-        opacity: 0.62,
+        opacity: 0.55,
         depthWrite: false,
         sizeAttenuation: true,
       }),
@@ -853,11 +868,11 @@ export class UnderwaterScene {
     const mesh = new THREE.Mesh(
       new THREE.TubeGeometry(curve, 96, 0.18, 10, false),
       new THREE.MeshLambertMaterial({
-        color: 0x5cefff,
-        emissive: 0x1ec8e0,
-        emissiveIntensity: 0.95,
+        color: 0x7af6ff,
+        emissive: 0x2ad8f0,
+        emissiveIntensity: 1.15,
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.86,
       }),
     );
     this.scene.add(mesh);

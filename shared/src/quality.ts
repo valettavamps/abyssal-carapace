@@ -20,7 +20,7 @@ export interface QualityPreset {
 export const QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
   low: {
     level: "low",
-    pixelRatioCap: 0.22,
+    pixelRatioCap: 0.23,
     shadows: false,
     bloom: false,
     ambientOcclusion: false,
@@ -28,10 +28,10 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
     vignette: true,
     caustics: true,
     clearcoat: false,
-    marineSnow: 48,
-    trailSegments: 7,
-    bubbleParticles: 24,
-    godRays: 1,
+    marineSnow: 64,
+    trailSegments: 8,
+    bubbleParticles: 28,
+    godRays: 2,
   },
   medium: {
     level: "medium",
