@@ -2,7 +2,7 @@
   "name": "abyssal-carapace",
   "private": true,
   "version": "0.1.0",
-  "description": "Abyssal Carapace — Gate 1 browser 3D underwater carrier (AC-1 + AC-2)",
+  "description": "Coratide — browser 3D underwater carrier",
   "workspaces": [
     "shared",
     "client",

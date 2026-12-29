@@ -12,10 +12,14 @@ import {
   type GameAction,
   type PlayerSnapshot,
   type SkillTreeId,
+  zoneById,
+  zoneMap,
 } from "@abyssal/shared";
 
 export interface UiHandlers {
   act: (action: GameAction) => Promise<void>;
+  onLandmarkMenu?: (landmarkId: string, x: number, y: number) => void;
+  onLandmarkSelect?: (landmarkId: string) => void;
 }
 
 export function renderHud(el: HTMLElement, snapshot: PlayerSnapshot | null, fps: number): void {
@@ -30,6 +34,7 @@ export function renderHud(el: HTMLElement, snapshot: PlayerSnapshot | null, fps:
     <span>Cargo <b id="hud-cargo">${d.cargoUsed.toFixed(1)} / ${d.cargoCapacity}</b></span>
     <span>Bays <b>${d.droneBayCount} drone · ${d.cargoPodCount} pod</b></span>
     <span>Drones <b>${d.activeDroneCount}/${d.droneWingCap}</b></span>
+    <span>Zone <b>${snapshot.zone?.name ?? "Home Reef"}</b></span>
   `;
 }
 
@@ -46,9 +51,35 @@ export function renderLeft(el: HTMLElement, snapshot: PlayerSnapshot | null, han
   }).join("");
 
   el.innerHTML = `
+    <h2>Sonar Overview</h2>
+    <p class="muted">${snapshot.zone.name} · ${snapshot.zone.security}-sec · depth ${snapshot.zone.depth} m</p>
+    <div class="card" id="overview-list">
+      ${(snapshot.overview ?? [])
+        .map(
+          (entry) => `<div class="row overview-row" data-landmark="${entry.id}">
+            <span>${entry.name}</span><span class="pill">${entry.kind}</span></div>`,
+        )
+        .join("")}
+    </div>
+    <div class="row">
+      <button data-sweep="1">Recon Sweep</button>
+      <button data-home="1">Fast-Travel Home</button>
+      <button data-dock="1">${snapshot.docked ? "Undock" : "Dock"}</button>
+    </div>
     <h2>Shell Drone Wing</h2>
     <p class="muted">Launch from carapace bays, patrol/orbit/mine, then recall to dock.</p>
     ${drones}
+    <h3>Hauling Contracts</h3>
+    <div class="card">
+      <div class="row"><span>${zoneById(snapshot.zoneId).buoyStation?.name ?? "No buoy board in this zone"}</span><span class="pill">placeholder</span></div>
+      <p class="muted">Open-water buoy stations post hauling contracts. Full contract gameplay lands after this gate.</p>
+    </div>
+    <h3>Nesting Beach Eggs</h3>
+    <div class="card">
+      ${(snapshot.eggSlots ?? [])
+        .map((egg) => `<div class="row"><span>${egg.label}</span><span class="pill">${egg.buried ? "buried" : "hatched"}</span></div>`)
+        .join("")}
+    </div>
     <h3>Coral Mining</h3>
     <div class="card">
       <div class="row"><span>Hold</span><b>${snapshot.coralOre.toFixed(1)} ore</b></div>
@@ -87,6 +118,77 @@ export function renderLeft(el: HTMLElement, snapshot: PlayerSnapshot | null, han
         bayIndex: Number(btn.dataset.fit),
         fitting: btn.dataset.fitting as BayFitting,
       });
+  });
+  el.querySelector<HTMLButtonElement>("[data-sweep]")!.onclick = () => handlers.act({ type: "sweep" });
+  el.querySelector<HTMLButtonElement>("[data-home]")!.onclick = () => handlers.act({ type: "fastTravelHome" });
+  el.querySelector<HTMLButtonElement>("[data-dock]")!.onclick = () =>
+    handlers.act({ type: snapshot.docked ? "undock" : "dock" });
+  el.querySelectorAll<HTMLElement>("[data-landmark]").forEach((row) => {
+    row.oncontextmenu = (event) => {
+      event.preventDefault();
+      handlers.onLandmarkMenu?.(row.dataset.landmark ?? "", event.clientX, event.clientY);
+    };
+    row.onclick = () => handlers.onLandmarkSelect?.(row.dataset.landmark ?? "");
+  });
+}
+
+export function renderZoneMap(el: HTMLElement, snapshot: PlayerSnapshot | null): void {
+  const map = zoneMap();
+  const tierLabel: Record<string, string> = {
+    sunlit_shallows: "Sunlit Shallows",
+    twilight_dropoff: "Twilight Drop-Off",
+    abyssal_dark_water: "Abyssal Dark Water",
+  };
+  el.innerHTML = `
+    <h2>Ocean Map · 9 Zones</h2>
+    <p class="muted">Shore to depth. Currents jump between neighboring zones.</p>
+    <div class="zone-map-tiers">
+    ${map.tiers
+      .map((tier) => {
+        const zones = tier.zones
+          .map((id) => {
+            const zone = map.zones.find((entry) => entry.id === id)!;
+            const here = snapshot?.zoneId === id;
+            return `<div class="zone-node${here ? " here" : ""}"><strong>${zone.name}</strong><span>depth ${zone.depth} m · shore ${zone.shoreDistance.toFixed(2)}</span></div>`;
+          })
+          .join("");
+        return `<section class="zone-tier ${tier.security}"><header><strong>${tierLabel[tier.band] ?? tier.band}</strong><span class="pill">${tier.security}-sec</span></header>${zones}</section>`;
+      })
+      .join("")}
+    </div>
+    <p class="muted">Sunlit beaches hug the coast. Twilight holds buoy stations. Abyssal zones reserve guild outpost anchors.</p>
+  `;
+}
+
+export function renderContextMenu(
+  el: HTMLElement,
+  landmarkId: string,
+  x: number,
+  y: number,
+  handlers: UiHandlers,
+): void {
+  el.style.display = "block";
+  el.style.left = `${x}px`;
+  el.style.top = `${y}px`;
+  el.innerHTML = `
+    <button data-nav="approach">Approach</button>
+    <button data-nav="orbit">Orbit</button>
+    <button data-nav="slipstream">Slipstream-to-range</button>
+    <button data-nav="bookmark">Save Bookmark</button>
+    <button data-nav="guild">Share Guild Bookmark</button>
+  `;
+  el.querySelectorAll<HTMLButtonElement>("[data-nav]").forEach((btn) => {
+    btn.onclick = () => {
+      const kind = btn.dataset.nav;
+      if (kind === "bookmark") {
+        void handlers.act({ type: "saveBookmark", bookmarkScope: "personal", anomalyId: landmarkId, targetId: landmarkId });
+      } else if (kind === "guild") {
+        void handlers.act({ type: "saveBookmark", bookmarkScope: "guild", anomalyId: landmarkId, targetId: landmarkId });
+      } else if (kind === "approach" || kind === "orbit" || kind === "slipstream") {
+        void handlers.act({ type: kind, targetId: landmarkId });
+      }
+      el.style.display = "none";
+    };
   });
 }
 

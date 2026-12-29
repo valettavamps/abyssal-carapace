@@ -29,12 +29,53 @@ import type {
 } from "./types.js";
 import { defaultDroneGlow, resolveDroneGlow } from "./glow.js";
 import { DRONE_ROLES, SKILL_TREES } from "./types.js";
+import {
+  CURRENTS,
+  CURRENT_GATE_RANGE,
+  DOCK_RANGE,
+  HOME_ZONE_ID,
+  TICK_MS,
+  clampToZone,
+  currentDestination,
+  currentGate,
+  distance,
+  findCurrent,
+  landmarkById,
+  travelTicks,
+  zoneById,
+  zoneMap,
+} from "./world.js";
+import {
+  DEFAULT_ORBIT_RANGE,
+  DEFAULT_SLIPSTREAM_RANGE,
+  applyNavTick,
+  elapsedTicks,
+  idleNav,
+  slipstreamSpeed,
+} from "./navigation.js";
+import {
+  anomalyById,
+  defaultOverview,
+  overviewWithDiscoveries,
+  sweepAnomalies,
+  type Bookmark,
+} from "./exploration.js";
+import { defaultEggSlots } from "./home.js";
+import { resolveWarden, scheduleAggression } from "./security.js";
+import {
+  createGuild,
+  emptyWorldSocial,
+  guildForPlayer,
+  joinGuild,
+  type WorldSocialState,
+} from "./guild.js";
 
 export function createPlayer(playerId: string, now: number): PlayerState {
   const drones = {} as PlayerState["drones"];
   for (const role of DRONE_ROLES) {
     drones[role] = { role, status: "docked", assignedPilotId: null, glow: defaultDroneGlow(role) };
   }
+  const home = zoneById(HOME_ZONE_ID);
   return {
     playerId,
     createdAt: now,
@@ -47,27 +88,122 @@ export function createPlayer(playerId: string, now: number): PlayerState {
     bays: defaultBays(),
     drones,
     mining: emptyMining(now),
-    position: { x: 0, y: 2.4, z: 8 },
+    position: { ...home.spawn },
+    zoneId: HOME_ZONE_ID,
+    nav: idleNav(),
+    lastNavTickAt: now,
+    discoveredAnomalyIds: [],
+    personalBookmarks: [],
+    guildId: null,
+    docked: false,
+    dockedAt: null,
+    eggSlots: defaultEggSlots(),
+    aggression: null,
+    lastFastTravelHome: null,
   };
 }
 
-export function tickPlayer(state: PlayerState, now: number): PlayerState {
-  let next = applyMining(state, now);
+export function normalizePlayer(state: PlayerState, now: number): PlayerState {
+  const base = createPlayer(state.playerId, state.createdAt || now);
+  return {
+    ...base,
+    ...state,
+    position: state.position ?? base.position,
+    zoneId: state.zoneId ?? HOME_ZONE_ID,
+    nav: state.nav ?? idleNav(),
+    lastNavTickAt: state.lastNavTickAt ?? now,
+    discoveredAnomalyIds: state.discoveredAnomalyIds ?? [],
+    personalBookmarks: state.personalBookmarks ?? [],
+    guildId: state.guildId ?? null,
+    docked: state.docked ?? false,
+    dockedAt: state.dockedAt ?? null,
+    eggSlots: state.eggSlots ?? defaultEggSlots(),
+    aggression: state.aggression ?? null,
+    lastFastTravelHome: state.lastFastTravelHome ?? null,
+  };
+}
+
+export function tickPlayer(state: PlayerState, now: number, world: WorldSocialState = emptyWorldSocial()): {
+  player: PlayerState;
+  world: WorldSocialState;
+} {
+  let next = normalizePlayer(state, now);
+  next = applyMining(next, now);
   const drones = { ...next.drones };
   for (const role of DRONE_ROLES) {
     drones[role] = { ...drones[role], glow: resolveDroneGlow(drones[role].glow) };
   }
   next = { ...next, drones, skills: advanceSkillQueue(next.skills, now), updatedAt: now };
-  return next;
+
+  const ticks = elapsedTicks(next.lastNavTickAt, now);
+  let social = world;
+  for (let i = 0; i < ticks; i++) {
+    const stepped = applyOneTick(next, social, next.lastNavTickAt + TICK_MS);
+    next = stepped.player;
+    social = stepped.world;
+  }
+  return { player: next, world: social };
 }
 
-export function snapshotPlayer(state: PlayerState, now: number): PlayerSnapshot {
-  const ticked = tickPlayer(state, now);
+function applyOneTick(state: PlayerState, world: WorldSocialState, now: number): { player: PlayerState; world: WorldSocialState } {
+  let next = { ...state, lastNavTickAt: now };
+  let social = world;
+  if (next.nav.mode === "jumping" && next.nav.jumpArriveAt != null && now >= next.nav.jumpArriveAt) {
+    const destZone = next.nav.jumpToZoneId ?? next.zoneId;
+    const gate = next.nav.jumpGate ?? next.position;
+    next = {
+      ...next,
+      zoneId: destZone,
+      position: { ...gate },
+      nav: idleNav(),
+      docked: false,
+      dockedAt: null,
+    };
+  } else if (next.nav.mode !== "idle" && next.nav.mode !== "jumping") {
+    const speed = deriveStats(next, miningRate(next)).speed;
+    const moved = applyNavTick(next.position, next.nav, speed);
+    const zone = zoneById(next.zoneId);
+    next = {
+      ...next,
+      position: clampToZone(zone, moved.position, next.position),
+      nav: moved.nav,
+    };
+  }
+  const warden = resolveWarden(next.aggression, now, next.playerId);
+  next = { ...next, aggression: warden.aggression };
+  if (warden.event) social = { ...social, wardenLog: [...social.wardenLog, warden.event] };
+  return { player: next, world: social };
+}
+
+export function snapshotPlayer(
+  state: PlayerState,
+  now: number,
+  world: WorldSocialState = emptyWorldSocial(),
+): PlayerSnapshot {
+  const ticked = tickPlayer(state, now, world);
+  const player = ticked.player;
+  const zone = zoneById(player.zoneId);
+  const guild = player.guildId ? world.guilds.find((entry) => entry.id === player.guildId) : guildForPlayer(world, player.playerId);
+  const guildBookmarks = guild
+    ? world.guildBookmarks.filter((bookmark) => bookmark.guildId === guild.id)
+    : [];
+  const bookmarks = [...player.personalBookmarks, ...guildBookmarks];
   return {
-    ...ticked,
+    ...player,
+    guildId: guild?.id ?? player.guildId,
     serverNow: now,
-    derived: deriveStats(ticked, miningRate(ticked)),
-    training: activeTraining(ticked.skills, now),
+    derived: deriveStats(player, miningRate(player)),
+    training: activeTraining(player.skills, now),
+    overview: overviewWithDiscoveries(player.zoneId, player.discoveredAnomalyIds, bookmarks),
+    zone: {
+      id: zone.id,
+      name: zone.name,
+      band: zone.band,
+      security: zone.security,
+      shoreDistance: zone.shoreDistance,
+      depth: zone.depth,
+    },
+    guildBookmarks,
   };
 }
 
@@ -90,7 +226,18 @@ function grantManual(state: PlayerState, treeId: SkillTreeId, source: SunkenManu
 }
 
 export function applyAction(state: PlayerState, action: GameAction, now: number): PlayerState {
-  let next = tickPlayer(state, now);
+  return applyWorldAction(state, emptyWorldSocial(), action, now).player;
+}
+
+export function applyWorldAction(
+  state: PlayerState,
+  world: WorldSocialState,
+  action: GameAction,
+  now: number,
+): { player: PlayerState; world: WorldSocialState } {
+  const ticked = tickPlayer(state, now, world);
+  let next = ticked.player;
+  let social = ticked.world;
 
   switch (action.type) {
     case "claimStarter": {
@@ -99,36 +246,36 @@ export function applyAction(state: PlayerState, action: GameAction, now: number)
       for (const treeId of SKILL_TREES) {
         next = grantManual(next, treeId, "starter");
       }
-      return next;
+      return { player: next, world: social };
     }
     case "buyManual": {
       const treeId = action.treeId;
       if (!treeId || !SKILL_TREES.includes(treeId)) throw new Error("Unknown skill tree");
       if (next.credits < MANUAL_PRICE) throw new Error("Not enough credits");
       next = { ...next, credits: next.credits - MANUAL_PRICE };
-      return grantManual(next, treeId, "purchase");
+      return { player: grantManual(next, treeId, "purchase"), world: social };
     }
     case "injectManual": {
       if (!action.manualId) throw new Error("manualId required");
-      return { ...next, skills: injectManual(next.skills, action.manualId) };
+      return { player: { ...next, skills: injectManual(next.skills, action.manualId) }, world: social };
     }
     case "queueSkill": {
       if (!action.skillId || !action.targetLevel) throw new Error("skillId and targetLevel required");
-      return { ...next, skills: enqueueSkill(next.skills, action.skillId, action.targetLevel, now) };
+      return { player: { ...next, skills: enqueueSkill(next.skills, action.skillId, action.targetLevel, now) }, world: social };
     }
     case "cancelQueue": {
       if (action.queueIndex == null) throw new Error("queueIndex required");
-      return { ...next, skills: cancelQueueIndex(next.skills, action.queueIndex, now) };
+      return { player: { ...next, skills: cancelQueueIndex(next.skills, action.queueIndex, now) }, world: social };
     }
     case "breed": {
       if (!action.parentA || !action.parentB) throw new Error("Two parents required");
       const seed = action.seed ?? randomSeed();
       const bred = breedOffspring(next.hatchery, action.parentA, action.parentB, seed);
-      return { ...next, hatchery: bred.hatchery };
+      return { player: { ...next, hatchery: bred.hatchery }, world: social };
     }
     case "fitBay": {
       if (action.bayIndex == null || !action.fitting) throw new Error("bayIndex and fitting required");
-      return fitBay(next, action.bayIndex, action.fitting);
+      return { player: fitBay(next, action.bayIndex, action.fitting), world: social };
     }
     case "launchDrone": {
       const role = action.role;
@@ -139,8 +286,11 @@ export function applyAction(state: PlayerState, action: GameAction, now: number)
       const cap = droneWingCap(currentLevel(next.skills, "drone_operation"));
       if (activeDroneCount(next) >= cap) throw new Error(`Active drone wing is full (${cap})`);
       return {
-        ...next,
-        drones: { ...next.drones, [role]: { ...drone, status: role === "miner" ? "patrol" : "orbit" } },
+        player: {
+          ...next,
+          drones: { ...next.drones, [role]: { ...drone, status: role === "miner" ? "patrol" : "orbit" } },
+        },
+        world: social,
       };
     }
     case "recallDrone": {
@@ -154,35 +304,250 @@ export function applyAction(state: PlayerState, action: GameAction, now: number)
       };
       if (role === "miner") recalled = stopMining(recalled, now);
       recalled.drones[role] = { ...recalled.drones[role], status: "docked" };
-      return recalled;
+      return { player: recalled, world: social };
     }
     case "assignMiner": {
-      return startMining(next, now);
+      return { player: startMining(next, now), world: social };
     }
     case "stopMining": {
-      return stopMining(next, now);
+      return { player: stopMining(next, now), world: social };
     }
     case "sellOre": {
       const amount = Math.max(0, Math.min(next.coralOre, action.amount ?? next.coralOre));
       if (amount <= 0) throw new Error("No coral ore to sell");
       return {
-        ...next,
-        coralOre: Math.round((next.coralOre - amount) * 1000) / 1000,
-        credits: next.credits + Math.floor(amount * ORE_SELL_PRICE),
+        player: {
+          ...next,
+          coralOre: Math.round((next.coralOre - amount) * 1000) / 1000,
+          credits: next.credits + Math.floor(amount * ORE_SELL_PRICE),
+        },
+        world: social,
       };
     }
     case "setPosition": {
       if (!action.position) throw new Error("position required");
-      return { ...next, position: { ...action.position } };
+      if (next.nav.mode === "jumping") {
+        return { player: next, world: social };
+      }
+      const zone = zoneById(next.zoneId);
+      return {
+        player: {
+          ...next,
+          position: clampToZone(zone, action.position, next.position),
+          nav: next.nav.mode === "idle" ? idleNav() : next.nav,
+        },
+        world: social,
+      };
+    }
+    case "approach":
+    case "orbit":
+    case "slipstream": {
+      const target = resolveTarget(next, social, action.targetId ?? action.landmarkId ?? action.anomalyId);
+      const range =
+        action.range ??
+        (action.type === "orbit" ? DEFAULT_ORBIT_RANGE : action.type === "slipstream" ? DEFAULT_SLIPSTREAM_RANGE : 0);
+      return {
+        player: {
+          ...next,
+          docked: false,
+          dockedAt: null,
+          lastNavTickAt: now,
+          nav: {
+            mode: action.type === "slipstream" ? "slipstream" : action.type,
+            targetId: target.id,
+            target: target.position,
+            range,
+            orbitSign: 1,
+            jumpToZoneId: null,
+            jumpArriveAt: null,
+            jumpGate: null,
+          },
+        },
+        world: social,
+      };
+    }
+    case "stopNav": {
+      return { player: { ...next, nav: idleNav() }, world: social };
+    }
+    case "jumpCurrent": {
+      const destId = action.toZoneId;
+      const currentDef = action.currentId
+        ? findCurrentById(next.zoneId, action.currentId)
+        : destId
+          ? findCurrent(next.zoneId, destId)
+          : undefined;
+      if (!currentDef) throw new Error("No ocean current to that zone");
+      const gate = currentGate(currentDef, next.zoneId);
+      if (distance(next.position, gate) > CURRENT_GATE_RANGE) {
+        throw new Error("Move to the current jump spot first");
+      }
+      const dest = currentDestination(currentDef, next.zoneId);
+      const speed = deriveStats(next, miningRate(next)).speed;
+      const ticks = travelTicks(currentDef.length, speed);
+      return {
+        player: {
+          ...next,
+          lastNavTickAt: now,
+          nav: {
+            mode: "jumping",
+            targetId: currentDef.id,
+            target: dest.gate,
+            range: 0,
+            orbitSign: 1,
+            jumpToZoneId: dest.zoneId,
+            jumpArriveAt: now + ticks * TICK_MS,
+            jumpGate: dest.gate,
+          },
+        },
+        world: social,
+      };
+    }
+    case "sweep": {
+      const launched = next.drones.scanner.status !== "docked";
+      const revealed = sweepAnomalies(next.zoneId, launched);
+      const discovered = Array.from(new Set([...next.discoveredAnomalyIds, ...revealed]));
+      let granted = { ...next, discoveredAnomalyIds: discovered };
+      for (const anomalyId of revealed) {
+        const anomaly = anomalyById(anomalyId);
+        if (anomaly?.dropsManual && !next.discoveredAnomalyIds.includes(anomalyId)) {
+          granted = grantManual(granted, "scanning_ewar", "salvage");
+        }
+      }
+      return { player: granted, world: social };
+    }
+    case "saveBookmark": {
+      const scope = action.bookmarkScope ?? "personal";
+      const target = resolveBookmarkTarget(next, action);
+      const bookmark: Bookmark = {
+        id: `bm-${next.playerId}-${now}-${next.personalBookmarks.length + social.guildBookmarks.length + 1}`,
+        name: action.bookmarkName ?? target.name,
+        zoneId: next.zoneId,
+        position: target.position,
+        anomalyId: target.anomalyId,
+        ownerId: next.playerId,
+        guildId: null,
+        scope,
+        createdAt: now,
+      };
+      if (scope === "guild") {
+        const guild = next.guildId
+          ? social.guilds.find((entry) => entry.id === next.guildId)
+          : guildForPlayer(social, next.playerId);
+        if (!guild) throw new Error("Join a guild before sharing a guild bookmark");
+        bookmark.guildId = guild.id;
+        return {
+          player: { ...next, guildId: guild.id },
+          world: { ...social, guildBookmarks: [...social.guildBookmarks, bookmark] },
+        };
+      }
+      return {
+        player: { ...next, personalBookmarks: [...next.personalBookmarks, bookmark] },
+        world: social,
+      };
+    }
+    case "createGuild": {
+      const guildId = action.guildId ?? `guild-${next.playerId}`;
+      social = createGuild(social, guildId, action.guildName ?? "Reef Compact", next.playerId, now);
+      return { player: { ...next, guildId }, world: social };
+    }
+    case "joinGuild": {
+      if (!action.guildId) throw new Error("guildId required");
+      social = joinGuild(social, action.guildId, next.playerId);
+      return { player: { ...next, guildId: action.guildId }, world: social };
+    }
+    case "aggress": {
+      return { player: { ...next, aggression: scheduleAggression(next.zoneId, now) }, world: social };
+    }
+    case "fastTravelHome": {
+      const home = zoneById(HOME_ZONE_ID);
+      const start = home.beach?.runwayStart ?? home.spawn;
+      return {
+        player: {
+          ...next,
+          zoneId: HOME_ZONE_ID,
+          position: { ...start },
+          nav: idleNav(),
+          docked: false,
+          dockedAt: null,
+          lastFastTravelHome: { ...start },
+        },
+        world: social,
+      };
+    }
+    case "dock": {
+      const zone = zoneById(next.zoneId);
+      const dockPos = zone.beach?.dock ?? zone.buoyStation?.position;
+      const dockId = zone.beach ? `${zone.beach.id}-dock` : zone.buoyStation?.id;
+      if (!dockPos || !dockId) throw new Error("No station to dock in this zone");
+      if (distance(next.position, dockPos) > DOCK_RANGE) throw new Error("Move closer to the station to dock");
+      return { player: { ...next, docked: true, dockedAt: dockId, nav: idleNav() }, world: social };
+    }
+    case "undock": {
+      return { player: { ...next, docked: false, dockedAt: null }, world: social };
+    }
+    case "tick": {
+      const ticks = Math.max(1, action.ticks ?? 1);
+      const later = tickPlayer(next, next.lastNavTickAt + ticks * TICK_MS, social);
+      return { player: later.player, world: later.world };
     }
     default:
       throw new Error(`Unknown action ${(action as GameAction).type}`);
   }
 }
 
+function findCurrentById(zoneId: string, currentId: string) {
+  return CURRENTS.find((entry) => entry.id === currentId && (entry.fromZoneId === zoneId || entry.toZoneId === zoneId));
+}
+
+function resolveTarget(player: PlayerState, world: WorldSocialState, targetId?: string) {
+  if (!targetId) throw new Error("targetId required");
+  const landmark = landmarkById(targetId);
+  if (landmark && landmark.zoneId === player.zoneId) return { id: landmark.id, position: landmark.position, name: landmark.name };
+  if (player.discoveredAnomalyIds.includes(targetId)) {
+    const anomaly = anomalyById(targetId);
+    if (anomaly && anomaly.zoneId === player.zoneId) {
+      return { id: anomaly.id, position: anomaly.position, name: anomaly.name };
+    }
+  }
+  const personal = player.personalBookmarks.find((bookmark) => bookmark.id === targetId);
+  if (personal && personal.zoneId === player.zoneId) {
+    return { id: personal.id, position: personal.position, name: personal.name };
+  }
+  const guild = world.guildBookmarks.find((bookmark) => bookmark.id === targetId);
+  if (guild && guild.zoneId === player.zoneId) {
+    const member = player.guildId === guild.guildId || guildForPlayer(world, player.playerId)?.id === guild.guildId;
+    if (!member) throw new Error("Guild bookmark is not shared with this carrier");
+    return { id: guild.id, position: guild.position, name: guild.name };
+  }
+  throw new Error("Unknown or hidden target");
+}
+
+function resolveBookmarkTarget(player: PlayerState, action: GameAction): { name: string; position: { x: number; y: number; z: number }; anomalyId: string | null } {
+  const anomalyId = action.anomalyId ?? action.targetId;
+  if (anomalyId && player.discoveredAnomalyIds.includes(anomalyId)) {
+    const anomaly = anomalyById(anomalyId);
+    if (!anomaly || anomaly.zoneId !== player.zoneId) throw new Error("Anomaly is not in this zone");
+    return { name: anomaly.name, position: anomaly.position, anomalyId: anomaly.id };
+  }
+  if (action.targetId) {
+    const landmark = landmarkById(action.targetId);
+    if (landmark && landmark.zoneId === player.zoneId) {
+      return { name: landmark.name, position: landmark.position, anomalyId: null };
+    }
+  }
+  if (action.position) {
+    return { name: action.bookmarkName ?? "Open water", position: action.position, anomalyId: null };
+  }
+  return { name: "Open water", position: player.position, anomalyId: null };
+}
+
+export function defaultOverviewFor(player: PlayerState) {
+  return defaultOverview(player.zoneId, player.personalBookmarks);
+}
+
 export function treeManualOwned(state: PlayerState, treeId: SkillTreeId): boolean {
   return state.skills.manuals.some((m) => m.treeId === treeId && !m.injected);
 }
 
-export { TREE_LABELS };
+export { TREE_LABELS, zoneMap, slipstreamSpeed };
 export type { DroneRole };
