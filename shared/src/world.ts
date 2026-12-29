@@ -82,9 +82,9 @@ export const ZONES: ZoneDef[] = [
     security: "high",
     shoreDistance: 0.12,
     depth: 8,
-    fogColor: 0x0a4558,
-    fogDensity: 0.0084,
-    waterColor: 0x073044,
+    fogColor: 0x083844,
+    fogDensity: 0.0092,
+    waterColor: 0x052834,
     spawn: { x: 0, y: 3.2, z: 6 },
     beach: {
       id: HOME_BEACH_ID,

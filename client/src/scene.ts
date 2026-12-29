@@ -194,7 +194,7 @@ export class UnderwaterScene {
     this.renderer.info.autoReset = false;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.04;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.debug.onShaderError = (gl, program, vs, fs) => {
       const detail = [gl.getProgramInfoLog(program), gl.getShaderInfoLog(vs), gl.getShaderInfoLog(fs)]
@@ -275,7 +275,7 @@ export class UnderwaterScene {
     this.scene.background = new THREE.Color(fog.background);
     this.worldEnv.setQuality(level);
     this.renderer.toneMapping = level === "low" ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
-    this.scene.environmentIntensity = level === "low" ? 0.42 : 0.58;
+    this.scene.environmentIntensity = level === "low" ? 0.34 : 0.44;
     this.keyLight.castShadow = this.preset.shadows;
     this.shaderCaustics.visible = false;
     this.causticSeabed.visible = false;
@@ -907,8 +907,8 @@ export class UnderwaterScene {
   }
 
   private buildLights(): THREE.DirectionalLight {
-    this.scene.add(new THREE.HemisphereLight(0x9adceb, 0x4a3824, 1.05));
-    const key = new THREE.DirectionalLight(0xe7f7ff, 1.55);
+    this.scene.add(new THREE.HemisphereLight(0x7eb8c4, 0x3a3224, 0.88));
+    const key = new THREE.DirectionalLight(0xe4f4f6, 1.12);
     key.position.set(-10, 26, 12);
     key.castShadow = false;
     key.shadow.mapSize.set(1024, 1024);
@@ -922,7 +922,7 @@ export class UnderwaterScene {
     key.shadow.camera.top = 22;
     key.shadow.camera.bottom = -22;
     this.scene.add(key);
-    const rim = new THREE.DirectionalLight(0x4ae0f0, 0.88);
+    const rim = new THREE.DirectionalLight(0x3ec8d4, 0.48);
     rim.position.set(14, 8, -12);
     this.scene.add(rim);
     const amber = new THREE.PointLight(0xffb15a, 1.8, 18, 2);

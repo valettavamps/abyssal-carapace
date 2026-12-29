@@ -3,6 +3,16 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { MeshoptSimplifier } from "meshoptimizer/simplifier";
 import {
+  buildBuoyStationMesh,
+  buildShellArch,
+  makeBranchingCoral,
+  makeLantern,
+  makeSeaFanGeometry,
+  makeSeafloorMaterial,
+  muteCoralColor,
+  type LookMaps,
+} from "./reef-look.js";
+import {
   CURRENTS,
   QUALITY_PRESETS,
   ZONES,
@@ -67,7 +77,14 @@ const CORAL_KEYS = [
 const LOW_CORAL_KEYS = ["table_coral", "staghorn_coral", "lettuce_coral", "boulder_coral", "pillar_coral"] as const;
 const KELP_KEYS = ["kelp_clump", "kelp_stalk", "kelp_holdfast", "seagrass"] as const;
 const LOW_KELP_KEYS = ["kelp_stalk", "seagrass", "kelp_holdfast"] as const;
-const ROCK_KEYS = ["rock_outcrop", "boulder_cluster", "bommie_large"] as const;
+const ROCK_KEYS = ["scan_rock_a", "scan_rock_b", "scan_boulder", "rock_outcrop", "boulder_cluster"] as const;
+const LOW_ROCK_KEYS = ["rock_outcrop", "boulder_cluster"] as const;
+const SCAN_ROCKS = [
+  ["scan_rock_a", "/models/rocks/scan_rock_a.glb", "/models/rocks/scan_rock_a_diff.jpg"],
+  ["scan_rock_b", "/models/rocks/scan_rock_b.glb", "/models/rocks/scan_rock_b_diff.jpg"],
+  ["scan_boulder", "/models/rocks/scan_boulder.glb", "/models/rocks/scan_boulder_diff.jpg"],
+  ["lambis_shell", "/models/rocks/lambis_shell.glb", "/models/rocks/lambis_shell_diff.jpg"],
+] as const;
 export const WATER_SURFACE_Y = 7.05;
 
 interface Proto {
@@ -99,6 +116,11 @@ export class WorldEnvironment {
   private currentMeshes: THREE.Mesh[] = [];
   private sandMaps: { map: THREE.Texture; nor: THREE.Texture; rough: THREE.Texture } | null = null;
   private rockMaps: { map: THREE.Texture; nor: THREE.Texture; rough: THREE.Texture } | null = null;
+  private lookMaps: LookMaps | null = null;
+  private lowMaps: { sand: THREE.Texture; rock: THREE.Texture; coral: THREE.Texture; shell: THREE.Texture } | null = null;
+  private scanMaps = new Map<string, THREE.Texture>();
+  private floorTime = { value: 0 };
+  private floorMaterial: THREE.Material | null = null;
   private quality: QualityLevel = "medium";
   private preset: QualityPreset = QUALITY_PRESETS.medium;
   private discovered: OverviewEntry[] = [];
@@ -112,29 +134,69 @@ export class WorldEnvironment {
   async load(): Promise<void> {
     await MeshoptSimplifier.ready;
     const tex = new THREE.TextureLoader();
-    const [sandMap, sandNor, sandRough, rockMap, rockNor, rockRough] = await Promise.all([
+    const [sandMap, sandNor, sandRough, rockMap, rockNor, rockRough, coralMap, coralNor, coralRough, shellMap, shellNor, sandLow, rockLow, coralLow, shellLow] = await Promise.all([
       tex.loadAsync("/textures/sand_diff_1k.jpg"),
       tex.loadAsync("/textures/sand_nor_1k.jpg"),
       tex.loadAsync("/textures/sand_rough_1k.jpg"),
       tex.loadAsync("/textures/rock_diff_1k.jpg"),
       tex.loadAsync("/textures/rock_nor_1k.jpg"),
       tex.loadAsync("/textures/rock_rough_1k.jpg"),
+      tex.loadAsync("/textures/coral_detail_1k.jpg"),
+      tex.loadAsync("/textures/coral_nor_1k.jpg"),
+      tex.loadAsync("/textures/coral_rough_1k.jpg"),
+      tex.loadAsync("/textures/shell_diff_1k.jpg"),
+      tex.loadAsync("/textures/shell_nor_1k.jpg"),
+      tex.loadAsync("/textures/sand_diff_256.jpg"),
+      tex.loadAsync("/textures/rock_diff_512.jpg"),
+      tex.loadAsync("/textures/coral_detail_512.jpg"),
+      tex.loadAsync("/textures/shell_diff_512.jpg"),
     ]);
-    for (const texture of [sandMap, sandNor, sandRough, rockMap, rockNor, rockRough]) {
+    for (const texture of [sandMap, sandNor, sandRough, rockMap, rockNor, rockRough, coralMap, coralNor, coralRough, shellMap, shellNor]) {
       texture.wrapS = THREE.RepeatWrapping;
       texture.wrapT = THREE.RepeatWrapping;
       texture.anisotropy = 1;
     }
     sandMap.colorSpace = THREE.SRGBColorSpace;
     rockMap.colorSpace = THREE.SRGBColorSpace;
-    sandMap.repeat.set(16, 16);
-    sandNor.repeat.set(16, 16);
-    sandRough.repeat.set(16, 16);
-    rockMap.repeat.set(14, 14);
-    rockNor.repeat.set(14, 14);
+    coralMap.colorSpace = THREE.SRGBColorSpace;
+    shellMap.colorSpace = THREE.SRGBColorSpace;
+    sandMap.repeat.set(28, 28);
+    sandNor.repeat.set(28, 28);
+    sandRough.repeat.set(28, 28);
+    rockMap.repeat.set(8, 8);
+    rockNor.repeat.set(8, 8);
+    coralMap.repeat.set(1, 1);
+    coralNor.repeat.set(1, 1);
+    shellMap.repeat.set(2, 2);
     this.sandMaps = { map: sandMap, nor: sandNor, rough: sandRough };
     this.rockMaps = { map: rockMap, nor: rockNor, rough: rockRough };
+    this.lookMaps = { sand: sandMap, sandNor, rock: rockMap, rockNor, coral: coralMap, coralNor, shell: shellMap, shellNor };
+    for (const texture of [sandLow, rockLow, coralLow, shellLow]) {
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.wrapT = THREE.RepeatWrapping;
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = 1;
+      texture.generateMipmaps = true;
+      texture.minFilter = THREE.LinearMipmapLinearFilter;
+    }
+    sandLow.repeat.set(18, 18);
+    sandLow.generateMipmaps = false;
+    sandLow.minFilter = THREE.NearestFilter;
+    sandLow.magFilter = THREE.NearestFilter;
+    this.lowMaps = { sand: sandLow, rock: rockLow, coral: coralLow, shell: shellLow };
     this.eggMap = makeEggTexture();
+    await Promise.all(
+      SCAN_ROCKS.map(async ([key, model, diffuse]) => {
+        const [gltf, map] = await Promise.all([this.loader.loadAsync(model), tex.loadAsync(diffuse)]);
+        map.colorSpace = THREE.SRGBColorSpace;
+        map.wrapS = THREE.RepeatWrapping;
+        map.wrapT = THREE.RepeatWrapping;
+        this.scanMaps.set(key, map);
+        this.loaded.add(model.split("/").pop()!);
+        const baked = bakeAsset(gltf.scene, key);
+        if (baked) this.protos.set(key, baked);
+      }),
+    );
 
     await Promise.all(
       REEF_MODEL_FILES.map(async (file) => {
@@ -146,6 +208,10 @@ export class WorldEnvironment {
         if (baked) this.protos.set(key, baked);
       }),
     );
+    const fan = makeSeaFanGeometry();
+    this.protos.set("sea_fan", { geometry: fan, lowGeometry: fan });
+    const branch = makeBranchingCoral(17);
+    this.protos.set("branch_coral", { geometry: branch, lowGeometry: branch });
     this.rebuild();
   }
 
@@ -221,6 +287,7 @@ export class WorldEnvironment {
       }
     }
     if (this.waterTime) this.waterTime.value = t;
+    this.floorTime.value = t;
     if (this.sky && camera) this.sky.position.copy(camera.position);
   }
 
@@ -297,47 +364,31 @@ export class WorldEnvironment {
       const steep = Math.abs(slope(zone, x, z));
       const rock = y < -4.4 || steep > 0.38;
       const dry = y > WATER_SURFACE_Y - 0.15;
-      const ripple = 0.84 + 0.16 * Math.sin(x * 0.72 + z * 0.21) + 0.07 * Math.sin(z * 1.25);
+      const ripple = 0.9 + 0.1 * Math.sin(x * 0.72 + z * 0.21) + 0.04 * Math.sin(z * 1.25);
       if (rock) {
-        colors[i * 3] = 0.34 * ripple;
-        colors[i * 3 + 1] = 0.27 * ripple;
-        colors[i * 3 + 2] = 0.2 * ripple;
+        colors[i * 3] = 0.64 * ripple;
+        colors[i * 3 + 1] = 0.56 * ripple;
+        colors[i * 3 + 2] = 0.42 * ripple;
       } else if (dry) {
-        colors[i * 3] = 0.94 * ripple;
-        colors[i * 3 + 1] = 0.84 * ripple;
-        colors[i * 3 + 2] = 0.6 * ripple;
+        colors[i * 3] = 0.82 * ripple;
+        colors[i * 3 + 1] = 0.7 * ripple;
+        colors[i * 3 + 2] = 0.5 * ripple;
       } else {
-        const depthTint = THREE.MathUtils.clamp((-y + 1.2) / 10, 0, 0.42);
-        colors[i * 3] = (0.7 - depthTint * 0.28) * ripple;
-        colors[i * 3 + 1] = (0.62 - depthTint * 0.16) * ripple;
-        colors[i * 3 + 2] = (0.42 + depthTint * 0.04) * ripple;
+        const depthTint = THREE.MathUtils.clamp((-y + 1.2) / 12, 0, 0.22);
+        colors[i * 3] = (0.76 - depthTint * 0.14) * ripple;
+        colors[i * 3 + 1] = (0.66 - depthTint * 0.08) * ripple;
+        colors[i * 3 + 2] = (0.48 + depthTint * 0.03) * ripple;
       }
     }
     geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
-    const material =
-      this.quality === "low"
-        ? new THREE.MeshBasicMaterial({
-            vertexColors: true,
-            color: 0xe8d2a4,
-          })
-        : this.quality === "high"
-          ? new THREE.MeshStandardMaterial({
-              map: this.sandMaps?.map ?? null,
-              normalMap: this.sandMaps?.nor ?? null,
-              roughnessMap: this.sandMaps?.rough ?? null,
-              vertexColors: true,
-              color: 0xd8c49a,
-              roughness: 0.9,
-              metalness: 0.02,
-              normalScale: new THREE.Vector2(0.55, 0.55),
-            })
-          : new THREE.MeshLambertMaterial({
-              map: this.sandMaps?.map,
-              normalMap: this.sandMaps?.nor,
-              vertexColors: true,
-              color: 0xd4c094,
-            });
+    const floorMaps = this.quality === "low" && this.lookMaps && this.lowMaps
+      ? { ...this.lookMaps, sand: this.lowMaps.sand }
+      : this.lookMaps;
+    const material = floorMaps
+      ? makeSeafloorMaterial(floorMaps, this.quality, this.floorTime)
+      : new THREE.MeshLambertMaterial({ vertexColors: true, color: 0xcbb892 });
+    this.floorMaterial = material;
     const mesh = new THREE.Mesh(geo, material);
     mesh.receiveShadow = this.preset.shadows;
     mesh.name = "sculpted-seafloor";
@@ -369,9 +420,9 @@ export class WorldEnvironment {
       depthWrite: false,
       fog: false,
       uniforms: {
-        uTop: { value: new THREE.Color(deep ? 0x062030 : 0x1a6a7c) },
-        uHorizon: { value: new THREE.Color(deep ? zone.fogColor : 0x1d6f82) },
-        uFloor: { value: new THREE.Color(deep ? zone.waterColor : 0x0c4556) },
+        uTop: { value: new THREE.Color(deep ? 0x03141c : 0x0a3c4c) },
+        uHorizon: { value: new THREE.Color(deep ? zone.fogColor : 0x0a3a4a) },
+        uFloor: { value: new THREE.Color(deep ? zone.waterColor : 0x052430) },
       },
       vertexShader: `
         varying vec3 vDir;
@@ -428,8 +479,8 @@ export class WorldEnvironment {
       side: THREE.DoubleSide,
       uniforms: {
         uTime: this.waterTime,
-        uColor: { value: new THREE.Color(deep ? 0x0d3a48 : 0x1a6a78) },
-        uDeep: { value: new THREE.Color(deep ? 0x061820 : 0x0a3a46) },
+        uColor: { value: new THREE.Color(deep ? 0x0b3340 : 0x145864) },
+        uDeep: { value: new THREE.Color(deep ? 0x05161e : 0x08303a) },
       },
       vertexShader: `
         varying vec3 vWorld;
@@ -458,7 +509,7 @@ export class WorldEnvironment {
           float dist = length(vWorld.xz - cameraPosition.xz);
           float fade = 1.0 - smoothstep(36.0, 110.0, dist);
           float graze = smoothstep(0.08, 0.42, ndv);
-          float alpha = (0.22 + fresnel * 0.38) * fade * max(graze, 0.35);
+          float alpha = (0.14 + fresnel * 0.28) * fade * max(graze, 0.28);
           gl_FragColor = vec4(color, alpha);
         }
       `,
@@ -478,17 +529,31 @@ export class WorldEnvironment {
     const coralKeys = this.quality === "low" ? LOW_CORAL_KEYS : CORAL_KEYS;
     const kelpKeys = this.quality === "low" ? LOW_KELP_KEYS : KELP_KEYS;
     this.instanceKeys(coralKeys, coralCount, rng, zone, 1.35, 2.3, true);
-    this.instanceKeys(ROCK_KEYS, this.quality === "low" ? 2 : Math.max(4, Math.floor(coralCount * 0.22)), rng, zone, 1.6, 2.8, false);
+    this.instanceKeys(this.quality === "low" ? LOW_ROCK_KEYS : ROCK_KEYS, this.quality === "low" ? 2 : Math.max(6, Math.floor(coralCount * 0.28)), rng, zone, 1.8, 3.4, false);
     this.instanceKeys(kelpKeys, kelpCount, rng, zone, 1.8, 3.2, false);
-    this.placeNamed("brain_coral", 6.8, seafloorHeight(zone, 6.8, 2.4), 2.4, 1.55, 0.35);
-    this.placeNamed("staghorn_coral", -5.8, seafloorHeight(zone, -5.8, 3.6), 3.6, 1.45, 1.05);
-    this.placeNamed("kelp_stalk", -7.4, seafloorHeight(zone, -7.4, 8.2), 8.2, 1.35, 0.4);
-    this.placeNamed("rock_outcrop", 8.6, seafloorHeight(zone, 8.6, 9.4) + 0.02, 9.4, 1.25, -0.3);
+    if (this.quality !== "low") {
+      this.placeScanRock("scan_boulder", 4.2, seafloorHeight(zone, 4.2, 5.4), 5.4, 2.6, 0.4);
+      this.placeScanRock("scan_rock_a", -3.6, seafloorHeight(zone, -3.6, 4.8), 4.8, 2.1, 1.1);
+    }
+    if (this.quality !== "low") {
+      this.placeScanRock("scan_rock_b", 13.2, seafloorHeight(zone, 13.2, -2.2), -2.2, 2.4, -0.5);
+      this.placeScanRock("scan_boulder", -9.4, seafloorHeight(zone, -9.4, -3.8), -3.8, 3.1, 0.8);
+    }
+    if (this.quality !== "low") {
+      this.placeNamed("brain_coral", 6.8, seafloorHeight(zone, 6.8, 2.4), 2.4, 1.55, 0.35);
+      this.placeNamed("staghorn_coral", -5.8, seafloorHeight(zone, -5.8, 3.6), 3.6, 1.45, 1.05);
+      this.placeNamed("branch_coral", 8.8, seafloorHeight(zone, 8.8, -4.6), -4.6, 2.4, 0.4);
+      this.placeNamed("branch_coral", 13.6, seafloorHeight(zone, 13.6, -7.4), -7.4, 2.1, 1.3);
+      this.placeNamed("branch_coral", 4.6, seafloorHeight(zone, 4.6, 1.2), 1.2, 1.8, -0.6);
+      this.placeNamed("kelp_stalk", -7.4, seafloorHeight(zone, -7.4, 8.2), 8.2, 1.35, 0.4);
+      this.placeNamed("rock_outcrop", 8.6, seafloorHeight(zone, 8.6, 9.4) + 0.02, 9.4, 1.25, -0.3);
+    }
     if (this.quality !== "low") {
     this.placeNamed("rock_outcrop", 20.5, seafloorHeight(zone, 20.5, -12.4) + 0.02, -12.4, 1.55, 0.4);
     this.placeNamed("boulder_cluster", -12.5, seafloorHeight(zone, -12.5, 7.2) + 0.02, 7.2, 1.8, 1.2);
     this.placeNamed("brain_coral", 12.4, seafloorHeight(zone, 12.4, -6.8), -6.8, 2.15, 0.3);
-    this.placeNamed("sea_fan", 15.8, seafloorHeight(zone, 15.8, -4.2), -4.2, 1.7, -0.4);
+    this.placeNamed("sea_fan", 15.8, seafloorHeight(zone, 15.8, -4.2), -4.2, 2.35, -0.15);
+    this.placeNamed("sea_fan", 11.4, seafloorHeight(zone, 11.4, -3.2), -3.2, 2.05, 0.55);
     this.placeNamed("staghorn_coral", 9.2, seafloorHeight(zone, 9.2, -5.2), -5.2, 1.55, 1.1);
     this.placeNamed("kelp_stalk", 7.4, seafloorHeight(zone, 7.4, -3.6), -3.6, 1.7, 0.8);
       this.placeNamed("tube_sponge", 10.2, seafloorHeight(zone, 10.2, -7.6), -7.6, 2.1, 0.8);
@@ -520,10 +585,13 @@ export class WorldEnvironment {
       const slots = keys.length - index;
       const count = Math.max(1, Math.ceil(remaining / slots));
       remaining -= count;
-      const mesh = new THREE.InstancedMesh(this.geometryFor(proto), this.materialFor(key), count);
-      mesh.castShadow = this.preset.shadows;
-      mesh.receiveShadow = this.preset.shadows;
+      const nearMesh = new THREE.InstancedMesh(this.geometryFor(proto), this.materialFor(key), count);
+      const farMesh = new THREE.InstancedMesh(proto.lowGeometry, this.materialFor(key), count);
+      nearMesh.castShadow = this.preset.shadows;
+      farMesh.castShadow = false;
       const dummy = new THREE.Object3D();
+      let nearCount = 0;
+      let farCount = 0;
       let placed = 0;
       let guard = 0;
       while (placed < count && guard < count * 12) {
@@ -541,15 +609,23 @@ export class WorldEnvironment {
         if (y > 0.45) continue;
         dummy.position.set(x, y, z);
         dummy.rotation.set(0, rng() * Math.PI * 2, 0);
-          const s = (minScale + rng() * (maxScale - minScale)) * (this.quality === "low" ? 1.15 : 1);
+        const s = (minScale + rng() * (maxScale - minScale)) * (this.quality === "low" ? 1.15 : 1);
         dummy.scale.setScalar(s);
         dummy.updateMatrix();
-        mesh.setMatrixAt(placed, dummy.matrix);
+        const dist = Math.hypot(x, z - 4);
+        if (this.quality !== "low" && dist > 34) {
+          farMesh.setMatrixAt(farCount++, dummy.matrix);
+        } else {
+          nearMesh.setMatrixAt(nearCount++, dummy.matrix);
+        }
         placed += 1;
       }
-      mesh.count = placed;
-      mesh.instanceMatrix.needsUpdate = true;
-      this.scatter.add(mesh);
+      nearMesh.count = nearCount;
+      farMesh.count = farCount;
+      nearMesh.instanceMatrix.needsUpdate = true;
+      farMesh.instanceMatrix.needsUpdate = true;
+      if (nearCount) this.scatter.add(nearMesh);
+      if (farCount) this.scatter.add(farMesh);
     });
   }
 
@@ -569,7 +645,7 @@ export class WorldEnvironment {
 
   private buildBarrierReef(zone: ZoneDef): void {
     const lagoon = zone.lagoon!;
-    const wallCount = this.quality === "low" ? 8 : this.quality === "medium" ? 26 : 34;
+    const wallCount = this.quality === "low" ? 4 : this.quality === "medium" ? 26 : 34;
     const wallKeys = this.quality === "low" ? (["rock_outcrop"] as const) : (["rock_outcrop", "boulder_cluster", "bommie_large"] as const);
     wallKeys.forEach((key, keyIndex) => {
       const wall = this.protos.get(key);
@@ -625,10 +701,12 @@ export class WorldEnvironment {
       this.landmarks.add(mesh);
     });
     const gapZ = lagoon.center.z + lagoon.radius;
-    this.placeNamed("rock_outcrop", -7.6, seafloorHeight(zone, -7.6, gapZ) - 0.2, gapZ, 1.45, 0.35);
-    this.placeNamed("rock_outcrop", 7.6, seafloorHeight(zone, 7.6, gapZ) - 0.2, gapZ, 1.45, -0.28);
-    this.placeNamed("boulder_cluster", -10.4, seafloorHeight(zone, -10.4, gapZ - 0.6) - 0.05, gapZ - 0.6, 1.7, 0.55);
-    this.placeNamed("boulder_cluster", 10.4, seafloorHeight(zone, 10.4, gapZ - 0.6) - 0.05, gapZ - 0.6, 1.7, -0.5);
+    if (this.quality !== "low") {
+      this.placeNamed("rock_outcrop", -7.6, seafloorHeight(zone, -7.6, gapZ) - 0.2, gapZ, 1.45, 0.35);
+      this.placeNamed("rock_outcrop", 7.6, seafloorHeight(zone, 7.6, gapZ) - 0.2, gapZ, 1.45, -0.28);
+      this.placeNamed("boulder_cluster", -10.4, seafloorHeight(zone, -10.4, gapZ - 0.6) - 0.05, gapZ - 0.6, 1.7, 0.55);
+      this.placeNamed("boulder_cluster", 10.4, seafloorHeight(zone, 10.4, gapZ - 0.6) - 0.05, gapZ - 0.6, 1.7, -0.5);
+    }
     if (this.quality !== "low") {
     this.placeNamed("brain_coral", -7.6, seafloorHeight(zone, -7.6, gapZ - 1.4) + 0.2, gapZ - 1.4, 2.0, 0.7);
     this.placeNamed("brain_coral", 7.6, seafloorHeight(zone, 7.6, gapZ - 1.4) + 0.2, gapZ - 1.4, 2.0, -0.5);
@@ -642,36 +720,28 @@ export class WorldEnvironment {
   private buildBeach(zone: ZoneDef): void {
     const beach = zone.beach!;
     const beachY = seafloorHeight(zone, beach.beach.x, beach.beach.z);
-    const sand = new THREE.Mesh(
-      new THREE.CircleGeometry(16, 36),
-      this.quality === "low"
-        ? new THREE.MeshLambertMaterial({ color: 0xf0ddb0 })
-        : new THREE.MeshStandardMaterial({
-            map: this.sandMaps?.map ?? null,
-            normalMap: this.sandMaps?.nor ?? null,
-            color: 0xf3e0b4,
-            roughness: 0.94,
-            metalness: 0.01,
-          }),
-    );
+    const sandMat = this.quality === "low"
+      ? new THREE.MeshBasicMaterial({
+          map: this.lowMaps?.shell ?? this.sandMaps?.map,
+          color: 0xd2bc96,
+        })
+      : new THREE.MeshLambertMaterial({
+          map: this.lookMaps?.shell ?? this.sandMaps?.map,
+          color: 0xd2bc96,
+        });
+    const sand = new THREE.Mesh(new THREE.CircleGeometry(16, this.quality === "low" ? 20 : 36), sandMat);
     sand.rotation.x = -Math.PI / 2;
-    sand.position.set(beach.beach.x, beachY + 0.06, beach.beach.z);
+    sand.position.set(beach.beach.x, beachY - 0.02, beach.beach.z);
     sand.scale.set(1.45, 1.2, 1);
     this.landmarks.add(sand);
 
     const laneLength = Math.abs(beach.dock.z - beach.runwayStart.z) + 10;
-    const lane = new THREE.Mesh(
-      new THREE.PlaneGeometry(5.6, laneLength, 1, 16),
-      new THREE.MeshLambertMaterial({
-        map: this.quality === "low" ? undefined : this.sandMaps?.map,
-        color: 0xf3dfae,
-      }),
-    );
+    const lane = new THREE.Mesh(new THREE.PlaneGeometry(5.6, laneLength, 1, 16), sandMat);
     const lanePos = lane.geometry.getAttribute("position") as THREE.BufferAttribute;
     for (let i = 0; i < lanePos.count; i++) {
       const lx = lanePos.getX(i) + beach.runwayStart.x;
       const lz = -lanePos.getY(i) + (beach.runwayStart.z + beach.dock.z) / 2;
-      lanePos.setZ(i, seafloorHeight(zone, lx, lz) + 0.08);
+      lanePos.setZ(i, seafloorHeight(zone, lx, lz) + 0.06);
     }
     lane.geometry.computeVertexNormals();
     lane.rotation.x = -Math.PI / 2;
@@ -679,16 +749,19 @@ export class WorldEnvironment {
     this.landmarks.add(lane);
 
     this.runwayColor = new THREE.Color(beach.lightColor);
-    const steps = this.quality === "low" ? 8 : 12;
+    const steps = this.quality === "low" ? 5 : 10;
+    const lantern = makeLantern(this.quality === "low");
     const lampMesh = new THREE.InstancedMesh(
-      new THREE.SphereGeometry(0.46, 10, 8),
-      new THREE.MeshBasicMaterial({ color: this.runwayColor }),
+      lantern.glow,
+      new THREE.MeshBasicMaterial({ color: 0x8fd4d0 }),
       steps * 2,
     );
     lampMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(steps * 2 * 3), 3);
-    const coneMesh = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.07, 0.11, 1.15, 6),
-      new THREE.MeshLambertMaterial({ color: 0x2a3338, emissive: this.runwayColor, emissiveIntensity: 0.35 }),
+    const housing = new THREE.InstancedMesh(
+      lantern.housing,
+      this.quality === "low"
+        ? new THREE.MeshBasicMaterial({ color: 0xc47852 })
+        : new THREE.MeshLambertMaterial({ color: 0xb86a48, emissive: 0x3a2218, emissiveIntensity: 0.12 }),
       steps * 2,
     );
     const dummy = new THREE.Object3D();
@@ -696,93 +769,67 @@ export class WorldEnvironment {
     for (let i = 0; i < steps; i++) {
       const t = i / (steps - 1);
       const z = THREE.MathUtils.lerp(beach.runwayStart.z, beach.dock.z, t);
-      const lampY = Math.max(seafloorHeight(zone, beach.runwayStart.x, z) + 1.55, 1.7);
-      for (const side of [-1.9, 1.9]) {
+      const lampY = Math.max(seafloorHeight(zone, beach.runwayStart.x, z) + 1.15, 1.35);
+      for (const side of [-1.7, 1.7]) {
         dummy.position.set(beach.runwayStart.x + side, lampY, z);
-        dummy.scale.setScalar(1.85);
+        dummy.scale.setScalar(this.quality === "low" ? 1.7 : 2.35);
         dummy.updateMatrix();
         lampMesh.setMatrixAt(lightIndex, dummy.matrix);
-        dummy.position.y = lampY - 0.72;
-        dummy.scale.setScalar(1);
-        dummy.updateMatrix();
-        coneMesh.setMatrixAt(lightIndex, dummy.matrix);
+        housing.setMatrixAt(lightIndex, dummy.matrix);
         lightIndex += 1;
       }
     }
     lampMesh.instanceMatrix.needsUpdate = true;
-    coneMesh.instanceMatrix.needsUpdate = true;
-    this.landmarks.add(lampMesh, coneMesh);
+    housing.instanceMatrix.needsUpdate = true;
+    this.landmarks.add(lampMesh, housing);
     this.runwayLamps = lampMesh;
 
-    const arch = new THREE.Group();
-    const shellMat = new THREE.MeshLambertMaterial({ color: 0xf6e6c4, emissive: 0x6a5430, emissiveIntensity: 0.22 });
-    const shell = new THREE.Mesh(new THREE.TorusGeometry(3.35, 0.46, 10, 28, Math.PI), shellMat);
-    shell.rotation.z = Math.PI;
-    shell.position.y = 0.2;
-    arch.add(shell);
-    const inner = new THREE.Mesh(
-      new THREE.TorusGeometry(2.72, 0.12, 8, 24, Math.PI),
-      new THREE.MeshBasicMaterial({ color: this.runwayColor }),
-    );
-    inner.rotation.z = Math.PI;
-    inner.position.y = 0.2;
-    arch.add(inner);
-    for (const side of [-1, 1]) {
-      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.78, 3.4, 8), shellMat);
-      pillar.position.set(side * 3.35, 1.55, 0);
-      arch.add(pillar);
-      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.72, 10, 8), shellMat);
-      cap.scale.set(1.15, 0.55, 0.9);
-      cap.position.set(side * 3.35, 3.25, 0);
-      arch.add(cap);
-    }
+    const arch = buildShellArch(this.lookMaps, this.runwayColor, this.quality);
     if (this.quality !== "low") {
-      this.placeNamed("brain_coral", -2.7, 0.08, 0.2, 1.25, 0.4, arch);
-      this.placeNamed("sea_fan", 2.6, 0.1, 0.22, 1.35, -0.3, arch);
-      this.placeNamed("staghorn_coral", 0, 3.15, 0, 0.95, 0, arch);
-      this.placeNamed("lettuce_coral", -1.7, 1.7, 0.25, 1.05, 0.6, arch);
-      this.placeNamed("fire_coral", 1.8, 1.55, 0.2, 1.0, -0.4, arch);
+      this.placeNamed("brain_coral", -2.4, 0.2, 0.35, 1.05, 0.4, arch);
+      this.placeNamed("sea_fan", 2.5, 0.15, 0.3, 1.2, -0.3, arch);
+      this.placeNamed("staghorn_coral", 0.1, 3.35, 0.1, 0.85, 0, arch);
+      this.placeNamed("lettuce_coral", -1.6, 1.8, 0.3, 0.95, 0.6, arch);
+      this.placeNamed("lambis_shell", 1.7, 3.15, 0.15, 1.35, 0.8, arch);
+      this.placeNamed("lambis_shell", -1.9, 2.9, 0.2, 1.15, -0.6, arch);
     }
-    const archY = Math.max(1.1, seafloorHeight(zone, beach.arch.x, beach.arch.z) + 0.12);
+    const archY = Math.max(1.1, seafloorHeight(zone, beach.arch.x, beach.arch.z) + 0.08);
     arch.position.set(beach.arch.x, archY, beach.arch.z);
     arch.rotation.y = Math.PI;
-    arch.scale.setScalar(1.62);
+    arch.scale.setScalar(2.35);
+    this.mergeStatic(arch);
     this.landmarks.add(arch);
 
     const dock = new THREE.Mesh(
-      new THREE.BoxGeometry(7.2, 0.5, 3.6),
-      new THREE.MeshLambertMaterial({ color: 0x6a5340 }),
+      new THREE.BoxGeometry(7.2, 0.42, 3.4),
+      this.quality === "low"
+        ? new THREE.MeshBasicMaterial({ map: this.lowMaps?.rock ?? this.rockMaps?.map, color: 0x8a7358 })
+        : new THREE.MeshLambertMaterial({ map: this.rockMaps?.map, color: 0x6e5a42 }),
     );
-    dock.position.set(beach.dock.x, Math.max(0.7, seafloorHeight(zone, beach.dock.x, beach.dock.z) + 0.35), beach.dock.z);
+    dock.position.set(beach.dock.x, Math.max(0.7, seafloorHeight(zone, beach.dock.x, beach.dock.z) + 0.28), beach.dock.z);
     dock.userData.landmarkId = `${beach.id}-dock`;
     this.landmarks.add(dock);
-    if (this.quality !== "low") {
-      const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 1.6, 6), new THREE.MeshLambertMaterial({ color: 0x4a3828 }));
-      const postR = postL.clone();
-      postL.position.set(beach.dock.x - 3.1, dock.position.y + 0.8, beach.dock.z);
-      postR.position.set(beach.dock.x + 3.1, dock.position.y + 0.8, beach.dock.z);
-      this.landmarks.add(postL, postR);
-    }
 
     if (beach.nesting) {
       for (let i = 0; i < 3; i++) {
-        const x = beach.beach.x - 3.6 + i * 3.6;
-        const z = beach.beach.z + 2.3;
+        const x = beach.beach.x - 3.2 + i * 3.2;
+        const z = beach.beach.z + 2.1;
         const ground = seafloorHeight(zone, x, z);
         const nest = new THREE.Mesh(
-          new THREE.SphereGeometry(0.95, 14, 10),
-          new THREE.MeshLambertMaterial({ color: 0xb89568 }),
+          new THREE.SphereGeometry(1.45, 12, 8),
+          this.quality === "low"
+            ? new THREE.MeshBasicMaterial({ map: this.lowMaps?.shell ?? this.sandMaps?.map, color: 0xb89a72 })
+            : new THREE.MeshLambertMaterial({ map: this.lookMaps?.shell ?? this.sandMaps?.map, color: 0xb89a72 }),
         );
-        nest.scale.set(1.35, 0.28, 1.2);
-        nest.position.set(x, ground + 0.04, z);
+        nest.scale.set(1.55, 0.32, 1.3);
+        nest.position.set(x, ground + 0.02, z);
         this.landmarks.add(nest);
-        const eggMat: THREE.Material = new THREE.MeshBasicMaterial({
-          color: 0xfff6e0,
-          map: this.eggMap ?? undefined,
-        });
-        const egg = new THREE.Mesh(new THREE.SphereGeometry(1.05, 16, 12), eggMat);
-        egg.scale.set(1.85, 2.35, 1.62);
-        egg.position.set(x, ground + 1.55, z);
+        const eggMat = this.quality === "low"
+          ? new THREE.MeshBasicMaterial({ color: 0xf3e2bc, map: this.eggMap ?? undefined })
+          : new THREE.MeshLambertMaterial({ color: 0xf3e2bc, map: this.eggMap ?? undefined });
+        const egg = new THREE.Mesh(new THREE.SphereGeometry(1.85, this.quality === "low" ? 8 : 12, this.quality === "low" ? 6 : 9), eggMat);
+        egg.scale.set(0.95, 1.12, 0.88);
+        egg.position.set(x, ground + 0.42, z + 2.4);
         egg.userData.eggSlot = i;
         this.landmarks.add(egg);
       }
@@ -791,139 +838,42 @@ export class WorldEnvironment {
 
   private buildBuoyStation(zone: ZoneDef): void {
     const station = zone.buoyStation!;
-    const group = new THREE.Group();
+    const group = buildBuoyStationMesh(this.quality, WATER_SURFACE_Y, this.lookMaps);
     group.position.set(station.position.x, 0, station.position.z);
     group.userData.landmarkId = station.id;
-    const buoy = new THREE.Mesh(
-      new THREE.SphereGeometry(1.45, 16, 12),
-      new THREE.MeshLambertMaterial({ color: 0xd94b3a, emissive: 0x66180f, emissiveIntensity: 0.4 }),
-    );
-    buoy.position.y = WATER_SURFACE_Y + 0.35;
-    group.add(buoy);
-    const stripe = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.47, 1.47, 0.24, 16),
-      new THREE.MeshLambertMaterial({ color: 0xf2f2f2 }),
-    );
-    stripe.position.y = WATER_SURFACE_Y + 0.35;
-    group.add(stripe);
-    const lamp = new THREE.Mesh(
-      new THREE.SphereGeometry(0.34, 10, 8),
-      new THREE.MeshBasicMaterial({ color: 0xffe08a }),
-    );
-    lamp.position.y = WATER_SURFACE_Y + 2.15;
-    group.add(lamp);
-    const mast = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.08, 0.1, 1.6, 6),
-      new THREE.MeshLambertMaterial({ color: 0x2a3338 }),
-    );
-    mast.position.y = WATER_SURFACE_Y + 1.55;
-    group.add(mast);
-    const hangY = WATER_SURFACE_Y - 6.15;
-    const hull = new THREE.Mesh(
-      new THREE.CylinderGeometry(3.15, 3.65, 2.35, 12),
-      new THREE.MeshLambertMaterial({ color: 0x2c3c44, emissive: 0x0e2830, emissiveIntensity: 0.28 }),
-    );
-    hull.position.y = hangY;
-    group.add(hull);
-    const keel = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.15, 2.4, 1.15, 8),
-      new THREE.MeshLambertMaterial({ color: 0x243238, emissive: 0x0a2028, emissiveIntensity: 0.22 }),
-    );
-    keel.position.y = hangY - 1.55;
-    group.add(keel);
-    const deck = new THREE.Mesh(
-      new THREE.CylinderGeometry(4.15, 4.15, 0.28, 12),
-      new THREE.MeshLambertMaterial({ color: 0x24343c, emissive: 0x143844, emissiveIntensity: 0.28 }),
-    );
-    const collar = new THREE.Mesh(
-      new THREE.TorusGeometry(3.28, 0.11, 8, 24),
-      new THREE.MeshBasicMaterial({ color: 0x7af6ff }),
-    );
-    collar.rotation.x = Math.PI / 2;
-    collar.position.y = hangY + 1.12;
-    group.add(collar);
-    deck.position.y = hangY + 1.42;
-    group.add(deck);
-    const bay = new THREE.Mesh(
-      new THREE.TorusGeometry(1.55, 0.16, 8, 20),
-      new THREE.MeshBasicMaterial({ color: 0x7af6ff }),
-    );
-    bay.rotation.x = Math.PI / 2;
-    bay.position.y = hangY - 2.15;
-    group.add(bay);
-    const bayWell = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.35, 1.45, 0.7, 12),
-      new THREE.MeshLambertMaterial({ color: 0x102028, emissive: 0x1a6a78, emissiveIntensity: 0.45 }),
-    );
-    bayWell.position.y = hangY - 1.85;
-    group.add(bayWell);
-    const windowMat = new THREE.MeshBasicMaterial({ color: 0x9af6ff });
-    for (let i = 0; i < 8; i++) {
-      const ang = (i / 8) * Math.PI * 2 + 0.2;
-      const win = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.38, 0.1), windowMat);
-      win.position.set(Math.cos(ang) * 2.95, hangY + 0.15, Math.sin(ang) * 2.95);
-      win.lookAt(0, win.position.y, 0);
-      group.add(win);
-    }
-    const strutMat = new THREE.MeshLambertMaterial({ color: 0x8a9094 });
-    for (let i = 0; i < 4; i++) {
-      const ang = (i / 4) * Math.PI * 2;
-      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 2.4), strutMat);
-      strut.position.set(Math.cos(ang) * 2.6, hangY + 1.55, Math.sin(ang) * 2.6);
-      strut.lookAt(0, hangY + 1.55, 0);
-      group.add(strut);
-    }
-    const chainCount = this.quality === "low" ? 10 : 18;
-    const chainGeo = new THREE.TorusGeometry(0.28, 0.08, 6, 10);
-    const chainMat = new THREE.MeshLambertMaterial({ color: 0x8a9094 });
-    const chains = new THREE.InstancedMesh(chainGeo, chainMat, chainCount * 4);
-    const dummy = new THREE.Object3D();
-    let idx = 0;
-    for (let c = 0; c < 4; c++) {
-      const ang = (c / 4) * Math.PI * 2;
-      for (let i = 0; i < chainCount; i++) {
-        dummy.position.set(
-          Math.cos(ang) * 1.25,
-          WATER_SURFACE_Y - 0.2 - i * ((WATER_SURFACE_Y - (hangY + 1.6)) / Math.max(1, chainCount - 1)),
-          Math.sin(ang) * 1.25,
-        );
-        dummy.rotation.set(i % 2 === 0 ? 0 : Math.PI / 2, ang, 0);
-        dummy.updateMatrix();
-        chains.setMatrixAt(idx++, dummy.matrix);
-      }
-    }
-    group.add(chains);
-    const cableMat = new THREE.MeshLambertMaterial({ color: 0x9aa3a8 });
-    for (let c = 0; c < 4; c++) {
-      const ang = (c / 4) * Math.PI * 2 + 0.2;
-      const top = WATER_SURFACE_Y - 0.15;
-      const bottom = hangY + 1.55;
-      const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, top - bottom, 5), cableMat);
-      cable.position.set(Math.cos(ang) * 1.35, (top + bottom) / 2, Math.sin(ang) * 1.35);
-      group.add(cable);
-    }
-    const glow = new THREE.PointLight(0x7af6ff, this.quality === "low" ? 0.7 : 1.6, 22, 2);
-    glow.position.y = hangY;
-    group.add(glow);
     this.landmarks.add(group);
   }
 
   private buildGuildAnchor(zone: ZoneDef): void {
     const anchor = zone.guildAnchor!;
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.7, 2.15, 0.7, 8),
+      new THREE.MeshLambertMaterial({ map: this.rockMaps?.map, color: 0x6a5a46 }),
+    );
+    base.position.set(anchor.position.x, anchor.position.y - 2.1, anchor.position.z);
+    this.landmarks.add(base);
     const pylon = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.5, 0.8, 5.6, 8),
-      new THREE.MeshLambertMaterial({ color: 0x2a3340, emissive: 0x3ad4e6, emissiveIntensity: 0.5 }),
+      new THREE.CylinderGeometry(0.42, 0.62, 4.6, 8),
+      new THREE.MeshLambertMaterial({ color: 0x3a4448, emissive: 0x1a6a74, emissiveIntensity: 0.28 }),
     );
     pylon.position.set(anchor.position.x, anchor.position.y, anchor.position.z);
     pylon.userData.landmarkId = anchor.id;
     this.landmarks.add(pylon);
+    const cap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.7, 0.55, 0.28, 8),
+      new THREE.MeshLambertMaterial({ color: 0x8a7a62 }),
+    );
+    cap.position.set(anchor.position.x, anchor.position.y + 2.4, anchor.position.z);
+    this.landmarks.add(cap);
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(2.4, 0.14, 8, 22),
-      new THREE.MeshBasicMaterial({ color: 0x7af6ff }),
+      new THREE.TorusGeometry(2.15, 0.08, 6, 18),
+      new THREE.MeshBasicMaterial({ color: 0x6ee0ea }),
     );
     ring.rotation.x = Math.PI / 2;
     ring.position.copy(pylon.position);
     this.landmarks.add(ring);
+    this.placeNamed("brain_coral", anchor.position.x + 1.6, anchor.position.y - 2.3, anchor.position.z + 0.4, 1.15, 0.4);
+    this.placeNamed("sea_fan", anchor.position.x - 1.5, anchor.position.y - 2.2, anchor.position.z - 0.3, 1.25, -0.5);
   }
 
   private buildCurrents(zone: ZoneDef): void {
@@ -936,14 +886,16 @@ export class WorldEnvironment {
         new THREE.Vector3(gate.x * 1.1, gate.y, gate.z * 1.1),
       ]);
       const mesh = new THREE.Mesh(
-        new THREE.TubeGeometry(curve, this.quality === "low" ? 16 : 36, 0.16, this.quality === "low" ? 5 : 7, false),
-        new THREE.MeshLambertMaterial({
-          color: 0x7af6ff,
-          emissive: 0x1aa8c4,
-          emissiveIntensity: 0.95,
-          transparent: true,
-          opacity: 0.86,
-        }),
+        new THREE.TubeGeometry(curve, this.quality === "low" ? 12 : 36, 0.16, this.quality === "low" ? 4 : 7, false),
+        this.quality === "low"
+          ? new THREE.MeshBasicMaterial({ color: 0x6ad4de })
+          : new THREE.MeshLambertMaterial({
+              color: 0x7af6ff,
+              emissive: 0x1aa8c4,
+              emissiveIntensity: 0.95,
+              transparent: true,
+              opacity: 0.86,
+            }),
       );
       mesh.userData.landmarkId = `${currentDef.id}-${zone.id}`;
       this.landmarks.add(mesh);
@@ -1023,42 +975,145 @@ export class WorldEnvironment {
   }
 
   private materialFor(key: string): THREE.Material {
-    const rock = key.includes("rock") || key.includes("boulder") || key.includes("reef_wall") || key.includes("bluehole") || key.includes("bommie");
+    const scanMap = this.scanMaps.get(key);
+    const rock = key.includes("rock") || key.includes("boulder") || key.includes("reef_wall") || key.includes("bluehole") || key.includes("bommie") || key.startsWith("scan_");
     if (rock) {
-      if (this.quality === "low") return new THREE.MeshBasicMaterial({ color: 0x6a5340 });
+      const map = scanMap ?? (this.quality === "low" ? this.lowMaps?.rock : this.rockMaps?.map) ?? null;
+      if (this.quality === "low") {
+        return new THREE.MeshBasicMaterial({ color: 0xc4b090, map });
+      }
       if (this.quality === "high") {
         return new THREE.MeshStandardMaterial({
-          color: 0xc4a888,
-          map: this.rockMaps?.map ?? null,
-          normalMap: this.rockMaps?.nor ?? null,
-          roughnessMap: this.rockMaps?.rough ?? null,
+          color: scanMap ? 0xc8b49a : 0x8a7358,
+          map,
+          normalMap: scanMap ? null : this.rockMaps?.nor ?? null,
+          roughnessMap: scanMap ? null : this.rockMaps?.rough ?? null,
           roughness: 0.86,
           metalness: 0.04,
         });
       }
       return new THREE.MeshLambertMaterial({
-        color: 0xc4a888,
-        map: this.rockMaps?.map,
-        normalMap: this.rockMaps?.nor,
+        color: scanMap ? 0xc8b49a : 0x8a7358,
+        map: map ?? undefined,
+        normalMap: scanMap ? undefined : this.rockMaps?.nor,
       });
     }
-    if (key === "reef_arch") {
-      if (this.quality === "low") return new THREE.MeshBasicMaterial({ color: 0xe8d4ae });
+    if (key === "lambis_shell" || key === "reef_arch") {
       return new THREE.MeshLambertMaterial({
-        color: 0xead6b0,
-        emissive: 0x3ad4e6,
-        emissiveIntensity: 0.18,
+        color: 0xd2c0a0,
+        map: this.quality === "low" ? this.lowMaps?.shell : this.lookMaps?.shell,
       });
     }
+    if (key.includes("kelp") || key.includes("seagrass")) {
+      if (this.quality === "low") {
+        return new THREE.MeshBasicMaterial({ vertexColors: true, map: this.lowMaps?.coral, color: 0xb7c48a });
+      }
+      return new THREE.MeshLambertMaterial({
+        vertexColors: true,
+        map: this.lookMaps?.coral,
+        color: 0xb7c48a,
+        emissive: 0x1a2410,
+        emissiveIntensity: 0.12,
+      });
+    }
+    if (key === "sea_fan") {
+      if (this.quality === "low") {
+        return new THREE.MeshBasicMaterial({
+          vertexColors: true,
+          map: this.lowMaps?.coral,
+          color: 0xe0c4c8,
+          side: THREE.DoubleSide,
+        });
+      }
+      return new THREE.MeshLambertMaterial({
+        vertexColors: true,
+        map: this.lookMaps?.coral,
+        color: 0xd8bcc0,
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+        emissive: 0x2a1418,
+        emissiveIntensity: 0.08,
+      });
+    }
+    if (key === "branch_coral") {
+      if (this.quality === "low") {
+        return new THREE.MeshBasicMaterial({ vertexColors: true, map: this.lowMaps?.coral, color: 0xd8c0a8 });
+      }
+      return new THREE.MeshLambertMaterial({
+        vertexColors: true,
+        map: this.lookMaps?.coral,
+        color: 0xd2b89c,
+        emissive: 0x2a1810,
+        emissiveIntensity: 0.05,
+      });
+    }
+    const coralMap = this.quality === "low" ? this.lowMaps?.coral : this.lookMaps?.coral;
     if (this.quality === "low") {
-      return new THREE.MeshBasicMaterial({ vertexColors: true });
+      return new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        map: coralMap,
+        color: 0xd8c8b4,
+      });
+    }
+    if (this.quality === "high") {
+      return new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        map: coralMap ?? null,
+        normalMap: this.lookMaps?.coralNor ?? null,
+        normalScale: new THREE.Vector2(0.95, 0.95),
+        color: 0xd4c4b0,
+        roughness: 0.82,
+        metalness: 0.02,
+        emissive: 0x241810,
+        emissiveIntensity: 0.04,
+      });
     }
     return new THREE.MeshLambertMaterial({
       vertexColors: true,
-      color: 0xffffff,
-      emissive: 0x3a281c,
-      emissiveIntensity: 0.28,
+      map: coralMap,
+      normalMap: this.lookMaps?.coralNor,
+      color: 0xd4c4b0,
+      emissive: 0x241810,
+      emissiveIntensity: 0.03,
     });
+  }
+
+  private placeScanRock(key: string, x: number, y: number, z: number, scale: number, yaw: number): void {
+    const proto = this.protos.get(key);
+    if (!proto) return;
+    const mesh = new THREE.Mesh(this.geometryFor(proto), this.materialFor(key));
+    mesh.position.set(x, y - 0.05, z);
+    mesh.rotation.y = yaw;
+    mesh.scale.setScalar(scale);
+    this.scatter.add(mesh);
+  }
+
+  private mergeStatic(root: THREE.Group): void {
+    const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+    const keep: THREE.Object3D[] = [];
+    for (const child of [...root.children]) {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh || Array.isArray(mesh.material) || mesh.userData.landmarkId) {
+        keep.push(child);
+        continue;
+      }
+      const geometry = mesh.geometry.clone();
+      mesh.updateMatrix();
+      geometry.applyMatrix4(mesh.matrix);
+      const list = buckets.get(mesh.material) ?? [];
+      list.push(geometry);
+      buckets.set(mesh.material, list);
+      root.remove(child);
+    }
+    for (const [material, geos] of buckets) {
+      const merged = geos.length === 1 ? geos[0]! : mergeGeometries(geos, false);
+      if (!merged) continue;
+      const mesh = new THREE.Mesh(merged, material);
+      root.add(mesh);
+      if (geos.length > 1) geos.forEach((geo) => geo.dispose());
+    }
+    for (const child of keep) root.add(child);
   }
 
   private clearGroup(group: THREE.Group): void {
@@ -1126,26 +1181,36 @@ function bakeAsset(root: THREE.Object3D, key = ""): Proto | null {
     let geometry = toFloatGeometry(mesh.geometry.clone());
     geometry.applyMatrix4(mesh.matrixWorld);
     if (!geometry.getAttribute("normal")) geometry.computeVertexNormals();
-    geometry.deleteAttribute("uv");
-    geometry.deleteAttribute("uv1");
+    if (!key.startsWith("scan_") && key !== "lambis_shell") {
+      geometry.deleteAttribute("uv");
+      geometry.deleteAttribute("uv1");
+    }
     geometry.deleteAttribute("tangent");
     geometry = mergeVertices(geometry, 1e-4);
     const material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
     const color = material.color?.clone() ?? new THREE.Color(0xffffff);
     const bluishRock = color.b > color.r + 0.04 && color.g > color.r && color.r < 0.62;
-    if (bluishRock || key === "rock_outcrop" || key === "boulder_cluster" || key === "reef_wall" || key === "bluehole_rim") {
-      color.setRGB(0.55, 0.43, 0.32);
-    } else if (key.includes("kelp") || key.includes("seagrass")) {
-      color.offsetHSL(0.03, 0.16, 0.02);
+    if (key.startsWith("scan_") || key === "lambis_shell") {
+      color.setRGB(1, 1, 1);
+    } else if (bluishRock || key === "rock_outcrop" || key === "boulder_cluster" || key === "reef_wall" || key === "bluehole_rim") {
+      color.setRGB(0.46, 0.4, 0.3);
     } else {
-      color.offsetHSL(0.0, 0.14, 0.04);
+      muteCoralColor(color, key);
     }
     const count = geometry.getAttribute("position").count;
     const colors = new Float32Array(count * 3);
+    const posAttr = geometry.getAttribute("position");
+    const brain = key.includes("brain") || key.includes("boulder_coral");
     for (let i = 0; i < count; i++) {
-      colors[i * 3] = color.r;
-      colors[i * 3 + 1] = color.g;
-      colors[i * 3 + 2] = color.b;
+      const x = posAttr.getX(i);
+      const y = posAttr.getY(i);
+      const z = posAttr.getZ(i);
+      const n = 0.92 + 0.08 * Math.sin(x * 7.1 + y * 5.3 + z * 3.7);
+      const groove = brain ? 0.58 + 0.42 * (0.5 + 0.5 * Math.sin(x * 9.0 + z * 7.0 + y * 11.0) * Math.sin(x * 17.0 - z * 13.0)) : 1;
+      const tip = THREE.MathUtils.clamp((y + 0.15) * 0.1, 0, 0.1);
+      colors[i * 3] = Math.min(1, color.r * n * groove + tip * 0.12);
+      colors[i * 3 + 1] = Math.min(1, color.g * n * groove + tip * 0.06);
+      colors[i * 3 + 2] = Math.min(1, color.b * n * groove + tip * 0.03);
     }
     geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
     geos.push(geometry);
@@ -1160,18 +1225,30 @@ function bakeAsset(root: THREE.Object3D, key = ""): Proto | null {
   }
   geometry = mergeVertices(geometry, 1e-4);
   geometry.computeVertexNormals();
-  const pos = geometry.getAttribute("position");
-  const uv = new Float32Array(pos.count * 2);
-  for (let i = 0; i < pos.count; i++) {
-    uv[i * 2] = pos.getX(i) * 0.32;
-    uv[i * 2 + 1] = pos.getY(i) * 0.28 + pos.getZ(i) * 0.14;
+  if (/staghorn|elkhorn|finger|fire|bushy|kelp/.test(key)) {
+    const pos = geometry.getAttribute("position");
+    const nor = geometry.getAttribute("normal");
+    const amount = key.includes("kelp") ? 0.028 : 0.085;
+    for (let i = 0; i < pos.count; i++) {
+      pos.setXYZ(i, pos.getX(i) + nor.getX(i) * amount, pos.getY(i) + nor.getY(i) * amount, pos.getZ(i) + nor.getZ(i) * amount);
+    }
+    pos.needsUpdate = true;
+    geometry.computeVertexNormals();
   }
-  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  if (!geometry.getAttribute("uv")) {
+    const pos = geometry.getAttribute("position");
+    const uv = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i++) {
+      uv[i * 2] = pos.getX(i) * 1.8;
+      uv[i * 2 + 1] = pos.getY(i) * 1.6 + pos.getZ(i) * 0.55;
+    }
+    geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  }
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
   return {
     geometry,
-    lowGeometry: simplifyGeometry(geometry, 0.42),
+    lowGeometry: simplifyGeometry(geometry, 0.22),
   };
 }
 

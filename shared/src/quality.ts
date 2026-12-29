@@ -37,9 +37,9 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
     trailSegments: 12,
     bubbleParticles: 18,
     godRays: 0,
-    coralInstances: 4,
-    kelpInstances: 3,
-    seafloorSegments: 24,
+    coralInstances: 3,
+    kelpInstances: 2,
+    seafloorSegments: 16,
   },
   medium: {
     level: "medium",
