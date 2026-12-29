@@ -15,3 +15,6 @@ export * from "./guild.js";
 export * from "./security.js";
 export * from "./home.js";
 export * from "./fixture.js";
+export * from "./combat.js";
+export * from "./validate.js";
+export * from "./fixture-ac4.js";

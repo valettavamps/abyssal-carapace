@@ -1,5 +1,5 @@
 import "./style.css";
-import { fetchState, getOrCreatePlayerId, sendAction } from "./api.js";
+import { fetchState, getOrCreatePlayerId, sendAction, syncSeq } from "./api.js";
 import { UnderwaterScene } from "./scene.js";
 import { renderContextMenu, renderHud, renderLeft, renderRight, renderZoneMap } from "./ui.js";
 import type { GameAction, PlayerSnapshot, QualityLevel } from "@abyssal/shared";
@@ -10,6 +10,7 @@ const left = document.querySelector<HTMLElement>("#left-panel")!;
 const right = document.querySelector<HTMLElement>("#right-panel")!;
 const status = document.querySelector<HTMLElement>("#status-bar")!;
 const qualityToggle = document.querySelector<HTMLElement>("#quality-toggle")!;
+const brandZone = document.querySelector<HTMLElement>("#brand-zone")!;
 const zoneMapEl = document.querySelector<HTMLElement>("#zone-map")!;
 const contextMenu = document.querySelector<HTMLElement>("#context-menu")!;
 
@@ -31,6 +32,7 @@ let lastPaintKey = "";
 
 async function refresh(): Promise<void> {
   snapshot = await fetchState(playerId);
+  syncSeq(snapshot.combat?.lastSeq);
   scene.applySnapshot(snapshot);
 }
 
@@ -75,18 +77,49 @@ function paintKey(next: PlayerSnapshot | null): string {
     next.hatchery.pilots.length,
     next.personalBookmarks?.length ?? 0,
     next.guildBookmarks?.length ?? 0,
+    next.combat?.cracked ?? false,
+    next.combat?.awaitingChoice ?? false,
+    next.nearby?.map((entry) => entry.id).join(",") ?? "",
+    next.wrecks?.map((wreck) => wreck.id).join(",") ?? "",
   ].join("|");
+}
+
+let lastCombatKey = "";
+
+function paintCombat(): void {
+  if (!snapshot) return;
+  const key = [
+    snapshot.combat?.hull ?? 0,
+    snapshot.combat?.shield ?? 0,
+    snapshot.combat?.guardHp ?? 0,
+    snapshot.combat?.awaitingChoice ?? false,
+    snapshot.combatLog?.length ?? 0,
+    snapshot.combatLog?.at(-1)?.note ?? "",
+  ].join("|");
+  if (key === lastCombatKey) return;
+  lastCombatKey = key;
+  const log = left.querySelector("#combat-log");
+  if (log) {
+    log.innerHTML =
+      (snapshot.combatLog ?? [])
+        .slice(-8)
+        .map((entry) => `<div class="row combat-row" data-kind="${entry.kind}"><span>${entry.note}</span><span class="pill">${entry.kind}</span></div>`)
+        .join("") || `<p class="muted">No combat ticks yet. Twilight and Abyssal allow PvP.</p>`;
+  }
 }
 
 function paint(): void {
   renderHud(hud, snapshot, scene.fps);
+  if (snapshot) brandZone.textContent = `${snapshot.zone.name} · Gate 2`;
   const key = paintKey(snapshot);
   if (key !== lastPaintKey) {
     renderLeft(left, snapshot, { act, onLandmarkMenu: openMenu });
     renderRight(right, snapshot, { act }, selected);
     renderZoneMap(zoneMapEl, snapshot);
     lastPaintKey = key;
+    lastCombatKey = "";
   }
+  paintCombat();
   if (snapshot) {
     status.textContent = lastError
       ? lastError
@@ -242,7 +275,7 @@ window.__ABYSSAL__ = {
       getQuality: () => scene.getQuality(),
       getDetectedQuality: () => scene.getDetectedQuality(),
       frameShot: (shot) => {
-        document.body.classList.toggle("capture-clean", shot !== "ui" && shot !== "map" && shot !== "overview" && shot !== "anomaly");
+        document.body.classList.toggle("capture-clean", shot !== "ui" && shot !== "map" && shot !== "overview" && shot !== "anomaly" && shot !== "combat" && shot !== "guard" && shot !== "wreck" && shot !== "nest");
         document.body.classList.toggle("capture-map", shot === "map");
         scene.frameShot(shot);
       },

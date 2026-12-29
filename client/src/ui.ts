@@ -35,6 +35,9 @@ export function renderHud(el: HTMLElement, snapshot: PlayerSnapshot | null, fps:
     <span>Bays <b>${d.droneBayCount} drone · ${d.cargoPodCount} pod</b></span>
     <span>Drones <b>${d.activeDroneCount}/${d.droneWingCap}</b></span>
     <span>Zone <b>${snapshot.zone?.name ?? "Home Reef"}</b></span>
+    <span>Hull <b>${Math.round(snapshot.combat?.hull ?? 0)}</b></span>
+    <span>Shield <b>${Math.round(snapshot.combat?.shield ?? 0)}</b></span>
+    <span>Guard <b>${Math.round(snapshot.combat?.guardHp ?? 0)}</b></span>
   `;
 }
 
@@ -51,6 +54,31 @@ export function renderLeft(el: HTMLElement, snapshot: PlayerSnapshot | null, han
   }).join("");
 
   el.innerHTML = `
+    ${
+      snapshot.combat?.awaitingChoice
+        ? `<div class="card" id="defeat-choice">
+            <div class="row"><strong>Cracked Shell</strong><span class="pill">nesting beach</span></div>
+            <p class="muted">Pay the in-game repair bill or hatch a buried-egg backup shell.</p>
+            <div class="row">
+              <button class="amber" data-repair="1">Pay repair 320</button>
+              <button data-hatch="1">Hatch backup egg</button>
+            </div>
+          </div>`
+        : ""
+    }
+    <h3>Combat Log</h3>
+    <div class="card combat-log" id="combat-log">
+      ${(snapshot.combatLog ?? [])
+        .slice(-8)
+        .map((entry) => `<div class="row combat-row" data-kind="${entry.kind}"><span>${entry.note}</span><span class="pill">${entry.kind}</span></div>`)
+        .join("") || `<p class="muted">No combat ticks yet. Twilight and Abyssal allow PvP.</p>`}
+    </div>
+    <div class="row">
+      <button data-lock="1">Lock nearest</button>
+      <button class="amber" data-fire="standard">Fire</button>
+      <button data-fire="heavy">Heavy volley</button>
+      <button data-stopfire="1">Hold fire</button>
+    </div>
     <h2>Sonar Overview</h2>
     <p class="muted">${snapshot.zone.name} · ${snapshot.zone.security}-sec · depth ${snapshot.zone.depth} m</p>
     <div class="card" id="overview-list">
@@ -80,6 +108,9 @@ export function renderLeft(el: HTMLElement, snapshot: PlayerSnapshot | null, han
         .map((egg) => `<div class="row"><span>${egg.label}</span><span class="pill">${egg.buried ? "buried" : "hatched"}</span></div>`)
         .join("")}
     </div>
+    ${(snapshot.wrecks ?? [])
+      .map((wreck) => `<div class="row"><span>Loot wreck</span><button data-loot="${wreck.id}">Loot</button></div>`)
+      .join("")}
     <h3>Coral Mining</h3>
     <div class="card">
       <div class="row"><span>Hold</span><b>${snapshot.coralOre.toFixed(1)} ore</b></div>
@@ -123,6 +154,19 @@ export function renderLeft(el: HTMLElement, snapshot: PlayerSnapshot | null, han
   el.querySelector<HTMLButtonElement>("[data-home]")!.onclick = () => handlers.act({ type: "fastTravelHome" });
   el.querySelector<HTMLButtonElement>("[data-dock]")!.onclick = () =>
     handlers.act({ type: snapshot.docked ? "undock" : "dock" });
+  const nearest = snapshot.nearby?.[0];
+  el.querySelector<HTMLButtonElement>("[data-lock]")!.onclick = () => {
+    if (nearest) void handlers.act({ type: "lockTarget", targetId: nearest.id });
+  };
+  el.querySelectorAll<HTMLButtonElement>("[data-fire]").forEach((btn) => {
+    btn.onclick = () => handlers.act({ type: "fire", volley: btn.dataset.fire as "standard" | "heavy" });
+  });
+  el.querySelector<HTMLButtonElement>("[data-stopfire]")!.onclick = () => handlers.act({ type: "stopFire" });
+  el.querySelector<HTMLButtonElement>("[data-repair]")?.addEventListener("click", () => handlers.act({ type: "repairShell" }));
+  el.querySelector<HTMLButtonElement>("[data-hatch]")?.addEventListener("click", () => handlers.act({ type: "hatchBackup" }));
+  el.querySelectorAll<HTMLButtonElement>("[data-loot]").forEach((btn) => {
+    btn.onclick = () => handlers.act({ type: "lootWreck", wreckId: btn.dataset.loot, targetId: btn.dataset.loot });
+  });
   el.querySelectorAll<HTMLElement>("[data-landmark]").forEach((row) => {
     row.oncontextmenu = (event) => {
       event.preventDefault();
@@ -174,6 +218,7 @@ export function renderContextMenu(
     <button data-nav="approach">Approach</button>
     <button data-nav="orbit">Orbit</button>
     <button data-nav="slipstream">Slipstream-to-range</button>
+    <button data-nav="lock">Lock target</button>
     <button data-nav="bookmark">Save Bookmark</button>
     <button data-nav="guild">Share Guild Bookmark</button>
   `;
@@ -184,6 +229,8 @@ export function renderContextMenu(
         void handlers.act({ type: "saveBookmark", bookmarkScope: "personal", anomalyId: landmarkId, targetId: landmarkId });
       } else if (kind === "guild") {
         void handlers.act({ type: "saveBookmark", bookmarkScope: "guild", anomalyId: landmarkId, targetId: landmarkId });
+      } else if (kind === "lock") {
+        void handlers.act({ type: "lockTarget", targetId: landmarkId });
       } else if (kind === "approach" || kind === "orbit" || kind === "slipstream") {
         void handlers.act({ type: kind, targetId: landmarkId });
       }

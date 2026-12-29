@@ -115,6 +115,7 @@ export interface PlayerState {
   eggSlots: import("./home.js").EggSlot[];
   aggression: import("./security.js").AggressionState | null;
   lastFastTravelHome: { x: number; y: number; z: number } | null;
+  combat: import("./combat.js").PlayerCombatState;
 }
 
 export interface DerivedStats {
@@ -144,6 +145,9 @@ export interface PlayerSnapshot extends PlayerState {
     depth: number;
   };
   guildBookmarks: import("./exploration.js").Bookmark[];
+  combatLog: import("./combat.js").CombatLogEntry[];
+  nearby: import("./combat.js").Combatant[];
+  wrecks: import("./combat.js").LootWreck[];
 }
 
 export interface BreedOdds {
@@ -186,7 +190,15 @@ export type ActionType =
   | "fastTravelHome"
   | "dock"
   | "undock"
-  | "tick";
+  | "tick"
+  | "lockTarget"
+  | "unlockTarget"
+  | "fire"
+  | "stopFire"
+  | "lootWreck"
+  | "repairShell"
+  | "hatchBackup"
+  | "commandDrone";
 
 export interface GameAction {
   type: ActionType;
@@ -214,4 +226,8 @@ export interface GameAction {
   guildName?: string;
   ticks?: number;
   landmarkId?: string;
+  seq?: number;
+  volley?: "standard" | "heavy";
+  wreckId?: string;
+  droneId?: string;
 }

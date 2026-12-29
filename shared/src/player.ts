@@ -67,8 +67,21 @@ import {
   emptyWorldSocial,
   guildForPlayer,
   joinGuild,
+  normalizeWorld,
   type WorldSocialState,
 } from "./guild.js";
+import {
+  applyCombatCommand,
+  applyPendingDefeat,
+  defaultCombatState,
+  hatchBackupShell,
+  nearbyCombatants,
+  repairCrackedShell,
+  settleDefeats,
+  syncPlayerFromCombatant,
+  tickCombatWorld,
+  upsertPlayerCombatant,
+} from "./combat.js";
 
 export function createPlayer(playerId: string, now: number): PlayerState {
   const drones = {} as PlayerState["drones"];
@@ -100,6 +113,7 @@ export function createPlayer(playerId: string, now: number): PlayerState {
     eggSlots: defaultEggSlots(),
     aggression: null,
     lastFastTravelHome: null,
+    combat: defaultCombatState(),
   };
 }
 
@@ -120,6 +134,7 @@ export function normalizePlayer(state: PlayerState, now: number): PlayerState {
     eggSlots: state.eggSlots ?? defaultEggSlots(),
     aggression: state.aggression ?? null,
     lastFastTravelHome: state.lastFastTravelHome ?? null,
+    combat: state.combat ?? defaultCombatState(state),
   };
 }
 
@@ -136,13 +151,30 @@ export function tickPlayer(state: PlayerState, now: number, world: WorldSocialSt
   next = { ...next, drones, skills: advanceSkillQueue(next.skills, now), updatedAt: now };
 
   const ticks = elapsedTicks(next.lastNavTickAt, now);
-  let social = world;
+  let social = normalizeWorld(world);
   for (let i = 0; i < ticks; i++) {
     const stepped = applyOneTick(next, social, next.lastNavTickAt + TICK_MS);
     next = stepped.player;
     social = stepped.world;
   }
+  social = mergeCombat(social, upsertPlayerCombatant(social, next, now));
+  social = mergeCombat(social, tickCombatWorld(social, now));
+  social = mergeCombat(social, settleDefeats(social, now));
+  next = applyPendingDefeat(next, social, now);
+  next = syncPlayerFromCombatant(next, social);
+  social = mergeCombat(social, upsertPlayerCombatant(social, next, now));
   return { player: next, world: social };
+}
+
+function mergeCombat(world: WorldSocialState, combat: WorldSocialState | import("./combat.js").CombatWorld): WorldSocialState {
+  return {
+    ...world,
+    combatants: combat.combatants,
+    combatLog: combat.combatLog,
+    wrecks: combat.wrecks,
+    lastCombatTickAt: combat.lastCombatTickAt,
+    combatTick: combat.combatTick,
+  };
 }
 
 function applyOneTick(state: PlayerState, world: WorldSocialState, now: number): { player: PlayerState; world: WorldSocialState } {
@@ -182,10 +214,11 @@ export function snapshotPlayer(
 ): PlayerSnapshot {
   const ticked = tickPlayer(state, now, world);
   const player = ticked.player;
+  const social = ticked.world;
   const zone = zoneById(player.zoneId);
-  const guild = player.guildId ? world.guilds.find((entry) => entry.id === player.guildId) : guildForPlayer(world, player.playerId);
+  const guild = player.guildId ? social.guilds.find((entry) => entry.id === player.guildId) : guildForPlayer(social, player.playerId);
   const guildBookmarks = guild
-    ? world.guildBookmarks.filter((bookmark) => bookmark.guildId === guild.id)
+    ? social.guildBookmarks.filter((bookmark) => bookmark.guildId === guild.id)
     : [];
   const bookmarks = [...player.personalBookmarks, ...guildBookmarks];
   return {
@@ -194,7 +227,6 @@ export function snapshotPlayer(
     serverNow: now,
     derived: deriveStats(player, miningRate(player)),
     training: activeTraining(player.skills, now),
-    overview: overviewWithDiscoveries(player.zoneId, player.discoveredAnomalyIds, bookmarks),
     zone: {
       id: zone.id,
       name: zone.name,
@@ -204,6 +236,28 @@ export function snapshotPlayer(
       depth: zone.depth,
     },
     guildBookmarks,
+    combatLog: social.combatLog ?? [],
+    nearby: nearbyCombatants(social, player, now),
+    wrecks: (social.wrecks ?? []).filter((wreck) => wreck.zoneId === player.zoneId && !wreck.lootedBy),
+    overview: [
+      ...overviewWithDiscoveries(player.zoneId, player.discoveredAnomalyIds, bookmarks),
+      ...nearbyCombatants(social, player, now).map((entry) => ({
+        id: entry.id,
+        kind: entry.kind === "npc" ? "hunter" : "carrier",
+        name: entry.kind === "npc" ? "Twilight Hunter" : `Carrier ${entry.id}`,
+        position: entry.position,
+        source: "landmark" as const,
+      })),
+      ...(social.wrecks ?? [])
+        .filter((wreck) => wreck.zoneId === player.zoneId && !wreck.lootedBy)
+        .map((wreck) => ({
+          id: wreck.id,
+          kind: "loot_wreck",
+          name: "Cracked-shell loot wreck",
+          position: wreck.position,
+          source: "landmark" as const,
+        })),
+    ],
   };
 }
 
@@ -238,6 +292,9 @@ export function applyWorldAction(
   const ticked = tickPlayer(state, now, world);
   let next = ticked.player;
   let social = ticked.world;
+  if (action.seq != null) {
+    next = { ...next, combat: { ...next.combat, lastSeq: action.seq } };
+  }
 
   switch (action.type) {
     case "claimStarter": {
@@ -285,13 +342,12 @@ export function applyWorldAction(
       if (drone.status !== "docked") throw new Error("Drone already launched");
       const cap = droneWingCap(currentLevel(next.skills, "drone_operation"));
       if (activeDroneCount(next) >= cap) throw new Error(`Active drone wing is full (${cap})`);
-      return {
-        player: {
-          ...next,
-          drones: { ...next.drones, [role]: { ...drone, status: role === "miner" ? "patrol" : "orbit" } },
-        },
-        world: social,
+      next = {
+        ...next,
+        drones: { ...next.drones, [role]: { ...drone, status: role === "miner" ? "patrol" : "orbit" } },
       };
+      social = mergeCombat(social, upsertPlayerCombatant(social, next, now));
+      return { player: next, world: social };
     }
     case "recallDrone": {
       const role = action.role;
@@ -304,6 +360,7 @@ export function applyWorldAction(
       };
       if (role === "miner") recalled = stopMining(recalled, now);
       recalled.drones[role] = { ...recalled.drones[role], status: "docked" };
+      social = mergeCombat(social, upsertPlayerCombatant(social, recalled, now));
       return { player: recalled, world: social };
     }
     case "assignMiner": {
@@ -490,6 +547,73 @@ export function applyWorldAction(
       const later = tickPlayer(next, next.lastNavTickAt + ticks * TICK_MS, social);
       return { player: later.player, world: later.world };
     }
+    case "lockTarget":
+    case "unlockTarget":
+    case "fire":
+    case "stopFire":
+    case "lootWreck":
+    case "commandDrone": {
+      social = mergeCombat(social, upsertPlayerCombatant(social, next, now));
+      const fought = applyCombatCommand(social, next, action, now);
+      next = fought.player;
+      social = mergeCombat(social, fought.world);
+      social = mergeCombat(social, settleDefeats(social, now));
+      next = applyPendingDefeat(next, social, now);
+      next = syncPlayerFromCombatant(next, social);
+      return { player: next, world: social };
+    }
+    case "repairShell": {
+      next = repairCrackedShell(next, now);
+      social = mergeCombat(social, upsertPlayerCombatant(social, next, now));
+      social = {
+        ...social,
+        combatLog: [
+          ...social.combatLog,
+          {
+            at: now,
+            tick: social.combatTick,
+            kind: "repair" as const,
+            attackerId: next.playerId,
+            targetId: next.playerId,
+            damage: 0,
+            absorbed: 0,
+            applied: 0,
+            guardHp: null,
+            shield: next.combat.shield,
+            hull: next.combat.hull,
+            oneShotPrevented: false,
+            note: `${next.playerId} paid the repair bill and restored the cracked shell`,
+          },
+        ],
+      };
+      return { player: next, world: social };
+    }
+    case "hatchBackup": {
+      next = hatchBackupShell(next, now);
+      social = mergeCombat(social, upsertPlayerCombatant(social, next, now));
+      social = {
+        ...social,
+        combatLog: [
+          ...social.combatLog,
+          {
+            at: now,
+            tick: social.combatTick,
+            kind: "hatch" as const,
+            attackerId: next.playerId,
+            targetId: next.playerId,
+            damage: 0,
+            absorbed: 0,
+            applied: 0,
+            guardHp: null,
+            shield: next.combat.shield,
+            hull: next.combat.hull,
+            oneShotPrevented: false,
+            note: `${next.playerId} hatched a buried-egg backup shell and undocked`,
+          },
+        ],
+      };
+      return { player: next, world: social };
+    }
     default:
       throw new Error(`Unknown action ${(action as GameAction).type}`);
   }
@@ -518,6 +642,14 @@ function resolveTarget(player: PlayerState, world: WorldSocialState, targetId?: 
     const member = player.guildId === guild.guildId || guildForPlayer(world, player.playerId)?.id === guild.guildId;
     if (!member) throw new Error("Guild bookmark is not shared with this carrier");
     return { id: guild.id, position: guild.position, name: guild.name };
+  }
+  const combatant = world.combatants?.[targetId];
+  if (combatant && combatant.zoneId === player.zoneId) {
+    return { id: combatant.id, position: combatant.position, name: combatant.id };
+  }
+  const wreck = world.wrecks?.find((entry) => entry.id === targetId);
+  if (wreck && wreck.zoneId === player.zoneId) {
+    return { id: wreck.id, position: wreck.position, name: wreck.id };
   }
   throw new Error("Unknown or hidden target");
 }

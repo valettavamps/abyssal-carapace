@@ -126,6 +126,10 @@ export class UnderwaterScene {
 
   private maxAnisotropy = 1;
   private carrierVisual: THREE.Object3D | null = null;
+  private crackLines: THREE.LineSegments | null = null;
+  private otherCarriers = new Map<string, THREE.Object3D>();
+  private wreckMeshes = new Map<string, THREE.Object3D>();
+  private hatchPulse: THREE.Mesh | null = null;
   private hullHalfWidth = 3.9;
   private podHalfThickness = 0.22;
   private quality: QualityLevel = "medium";
@@ -258,6 +262,10 @@ export class UnderwaterScene {
   }
 
   setQuality(level: QualityLevel, persist: boolean): void {
+    if (level === this.quality && this.carrierVisual) {
+      if (persist) localStorage.setItem(QUALITY_KEY, level);
+      return;
+    }
     this.quality = level;
     this.preset = QUALITY_PRESETS[level];
     if (persist) localStorage.setItem(QUALITY_KEY, level);
@@ -378,6 +386,7 @@ export class UnderwaterScene {
       this.carrier.position.set(snapshot.position.x, Math.max(snapshot.position.y, 2.4), snapshot.position.z);
     }
     this.syncPods(snapshot.bays);
+    this.syncCombatVisuals(snapshot);
     for (const drone of this.drones) {
       const state = snapshot.drones[drone.role];
       const visible = !this.hideCaptureActors && state.status !== "docked";
@@ -402,6 +411,98 @@ export class UnderwaterScene {
 
   getCarrierSpeed(): number {
     return this.lastSnapshot?.derived.speed ?? 14;
+  }
+
+  private crackedApplied = false;
+
+  private syncCombatVisuals(snapshot: PlayerSnapshot): void {
+    const cracked = Boolean(snapshot.combat?.cracked);
+    if (this.carrierVisual && cracked !== this.crackedApplied) {
+      this.carrierVisual.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh || mesh.userData.biolume) return;
+        const material = mesh.material as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | THREE.MeshBasicMaterial;
+        if (material && "color" in material) {
+          material.color.offsetHSL(0, 0, cracked ? -0.08 : 0.08);
+        }
+      });
+      this.crackedApplied = cracked;
+    }
+    if (cracked && !this.crackLines) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute([-1.4, 0.4, 0.2, 0.2, 1.1, 0.6, 0.2, 1.1, 0.6, 1.5, 0.2, -0.3, -0.6, 0.8, -1.1, 0.9, 0.1, -0.4], 3),
+      );
+      this.crackLines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x2a1810 }));
+      this.carrier.add(this.crackLines);
+    }
+    if (this.crackLines) this.crackLines.visible = cracked && !this.hideCaptureActors;
+
+    const seen = new Set<string>();
+    const showOthers = snapshot.zone?.security !== "high";
+    const others = (snapshot.nearby ?? [])
+      .filter((other) => other.kind === "player")
+      .sort((a, b) => {
+        const da = Math.hypot(a.position.x - snapshot.position.x, a.position.z - snapshot.position.z);
+        const db = Math.hypot(b.position.x - snapshot.position.x, b.position.z - snapshot.position.z);
+        return da - db;
+      })
+      .slice(0, 1);
+    for (const other of others) {
+      if (!showOthers || !this.carrierTemplate) continue;
+      seen.add(other.id);
+      let mesh = this.otherCarriers.get(other.id);
+      if (!mesh) {
+        if (this.quality === "low" && this.carrierVisual) {
+          mesh = this.carrierVisual.clone(true);
+        } else {
+          mesh = this.wrapModel(this.carrierTemplate.clone(true), "sea_turtle_carrier", 9);
+          this.prepareMaterials(mesh, false);
+        }
+        this.scene.add(mesh);
+        this.otherCarriers.set(other.id, mesh);
+      }
+      mesh.position.set(other.position.x, Math.max(other.position.y, 2.4), other.position.z);
+      mesh.visible = !this.hideCaptureActors;
+    }
+    for (const [id, mesh] of this.otherCarriers) {
+      if (!seen.has(id)) mesh.visible = false;
+    }
+
+    const wreckSeen = new Set<string>();
+    for (const wreck of (snapshot.wrecks ?? []).slice(0, 2)) {
+      wreckSeen.add(wreck.id);
+      let mesh = this.wreckMeshes.get(wreck.id);
+      if (!mesh && this.podTemplate) {
+        mesh = this.wrapModel(this.podTemplate.clone(true), "module_cargo_pod", 2.4);
+        this.prepareMaterials(mesh, false);
+        this.scene.add(mesh);
+        this.wreckMeshes.set(wreck.id, mesh);
+      }
+      if (mesh) {
+        mesh.position.set(wreck.position.x, Math.max(1.4, wreck.position.y), wreck.position.z);
+        mesh.visible = snapshot.zoneId === wreck.zoneId && !this.hideCaptureActors;
+      }
+    }
+    for (const [id, mesh] of this.wreckMeshes) {
+      if (!wreckSeen.has(id)) mesh.visible = false;
+    }
+
+    const hatched = snapshot.eggSlots?.some((egg) => !egg.buried);
+    if (hatched && snapshot.zoneId === "home-reef") {
+      if (!this.hatchPulse) {
+        this.hatchPulse = new THREE.Mesh(
+          new THREE.SphereGeometry(1.2, 10, 8),
+          new THREE.MeshBasicMaterial({ color: 0xf3e2bc, transparent: true, opacity: 0.45 }),
+        );
+        this.scene.add(this.hatchPulse);
+      }
+      this.hatchPulse.visible = this.quality !== "low";
+      this.hatchPulse.position.set(snapshot.position.x, snapshot.position.y + 0.6, snapshot.position.z);
+    } else if (this.hatchPulse) {
+      this.hatchPulse.visible = false;
+    }
   }
 
   update(): void {
@@ -1119,6 +1220,12 @@ export class UnderwaterScene {
     } else if (shot === "map") {
       this.camera.position.set(0, 16, 28);
       this.controls.target.set(0, 2.2, -8);
+    } else if (shot === "combat" || shot === "wreck" || shot === "guard") {
+      this.camera.position.copy(this.carrier.position).add(new THREE.Vector3(12.4, 6.2, 9.4));
+      this.controls.target.copy(this.carrier.position);
+    } else if (shot === "nest") {
+      this.camera.position.set(2.2, 8.4, -18);
+      this.controls.target.set(0, 2.2, -32);
     } else {
       this.captureLock = false;
       this.controls.maxPolarAngle = Math.PI * 0.49;

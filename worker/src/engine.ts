@@ -3,10 +3,13 @@ import {
   createPlayer,
   emptyWorldSocial,
   normalizePlayer,
+  normalizeWorld,
   snapshotPlayer,
   tickPlayer,
+  validateClientPacket,
   zoneMap,
   runAc3Fixture,
+  runAc4Fixture,
   type GameAction,
   type PlayerSnapshot,
   type PlayerState,
@@ -37,7 +40,7 @@ export class PlayerCarrierEngine {
   }
 
   async loadWorld(): Promise<WorldSocialState> {
-    return (await this.worldStorage.get<WorldSocialState>(WORLD_KEY)) ?? emptyWorldSocial();
+    return normalizeWorld((await this.worldStorage.get<WorldSocialState>(WORLD_KEY)) ?? emptyWorldSocial());
   }
 
   async snapshot(playerId: string): Promise<PlayerSnapshot> {
@@ -54,6 +57,12 @@ export class PlayerCarrierEngine {
     const now = this.now();
     const loaded = await this.loadOrCreate(playerId);
     const world = await this.loadWorld();
+    const packet = validateClientPacket(loaded, action, now);
+    if (!packet.ok) {
+      const err = new Error(packet.reason) as Error & { code?: string };
+      err.code = packet.code;
+      throw err;
+    }
     const next = applyWorldAction(loaded, world, action, now);
     await this.storage.put(STATE_KEY, next.player);
     await this.worldStorage.put(WORLD_KEY, next.world);
@@ -78,7 +87,7 @@ export class WorldEngine {
   ) {}
 
   async load(): Promise<WorldSocialState> {
-    return (await this.storage.get<WorldSocialState>(WORLD_KEY)) ?? emptyWorldSocial();
+    return normalizeWorld((await this.storage.get<WorldSocialState>(WORLD_KEY)) ?? emptyWorldSocial());
   }
 
   async save(world: WorldSocialState): Promise<void> {
@@ -93,11 +102,18 @@ export class WorldEngine {
       guilds: world.guilds,
       guildBookmarks: world.guildBookmarks,
       wardenLog: world.wardenLog,
+      combatLog: world.combatLog,
+      wrecks: world.wrecks,
+      combatants: world.combatants,
     };
   }
 
   fixture() {
     return runAc3Fixture(this.now());
+  }
+
+  fixtureAc4() {
+    return runAc4Fixture(this.now());
   }
 }
 
