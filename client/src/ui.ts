@@ -27,6 +27,14 @@ export interface UiHandlers {
   onLandmarkMenu?: (landmarkId: string, x: number, y: number) => void;
   onLandmarkSelect?: (landmarkId: string) => void;
   onConnectWallet?: (preferred: "phantom" | "solflare") => Promise<void>;
+  onLoadNfts?: () => Promise<void>;
+  onActivateNft?: (mint: string, currency: "SOL" | "USDC") => Promise<void>;
+}
+
+export interface OwnedNftView {
+  mint: string;
+  skin: { skinId: string; slot: string };
+  royalty: { pass: boolean };
 }
 
 export interface WalletHudState {
@@ -60,6 +68,8 @@ export function renderLeft(
   snapshot: PlayerSnapshot | null,
   handlers: UiHandlers,
   wallet?: WalletHudState,
+  nfts: OwnedNftView[] = [],
+  receiptNote = "",
 ): void {
   if (!snapshot) {
     el.innerHTML = `<h2>Carrier Link</h2><p class="muted">Awaiting Durable Object state…</p>`;
@@ -139,6 +149,18 @@ export function renderLeft(
         <button data-connect-wallet="solflare">Connect Solflare</button>
       </div>
       <p class="muted">Devnet only. Linking signs a message. The server never holds keys or NFTs.</p>
+      <div class="row">
+        <button data-load-nfts="1">Read cosmetic NFTs</button>
+      </div>
+      ${
+        nfts
+          .map(
+            (nft) => `<div class="row"><span>${nft.skin.slot} · ${nft.skin.skinId}</span><span class="pill">${nft.royalty.pass ? "royalty ok" : "royalty fail"}</span></div>
+        <div class="row"><button class="amber" data-activate-nft="${nft.mint}" data-currency="SOL">Paint-Bay SOL</button><button data-activate-nft="${nft.mint}" data-currency="USDC">Paint-Bay USDC</button></div>`,
+          )
+          .join("") || `<p class="muted">No Coratide cosmetic NFTs loaded.</p>`
+      }
+      ${receiptNote ? `<p class="muted" id="paint-bay-receipt">${receiptNote}</p>` : ""}
       <div class="row"><span>Equipped</span><span class="pill">${equippedSkinCount(snapshot.cosmetics)} / 5</span></div>
       ${SKIN_CATALOG.filter((skin) => skin.skinId !== "standard-cyan")
         .map((skin) => `<div class="row"><span>${skin.slot}</span><span class="pill">${snapshot.cosmetics?.[slotKey(skin.slot)]?.skinId ?? "unskinned"}</span></div>`)
@@ -224,6 +246,16 @@ export function renderLeft(
     btn.onclick = () => {
       const preferred = btn.dataset.connectWallet === "solflare" ? "solflare" : "phantom";
       void handlers.onConnectWallet?.(preferred);
+    };
+  });
+  el.querySelector<HTMLButtonElement>("[data-load-nfts]")?.addEventListener("click", () => {
+    void handlers.onLoadNfts?.();
+  });
+  el.querySelectorAll<HTMLButtonElement>("[data-activate-nft]").forEach((btn) => {
+    btn.onclick = () => {
+      const mint = btn.dataset.activateNft ?? "";
+      const currency = btn.dataset.currency === "USDC" ? "USDC" : "SOL";
+      void handlers.onActivateNft?.(mint, currency);
     };
   });
   el.querySelector<HTMLButtonElement>("[data-grant-skins]")?.addEventListener("click", () => {

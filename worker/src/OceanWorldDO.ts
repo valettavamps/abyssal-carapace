@@ -48,6 +48,26 @@ export class OceanWorldDO extends DurableObject<Env> {
         const body = (await request.json()) as { now?: number | null };
         return json(await this.engine.setClock(body.now ?? null));
       }
+      if (request.method === "GET" && url.pathname.endsWith("/ac7-config")) {
+        return json((await this.ctx.storage.get("ac7-runtime-config")) ?? {});
+      }
+      if (request.method === "POST" && url.pathname.endsWith("/ac7-config")) {
+        const body = (await request.json()) as Record<string, string>;
+        const current = ((await this.ctx.storage.get("ac7-runtime-config")) ?? {}) as Record<string, string>;
+        const next = { ...current, ...body };
+        await this.ctx.storage.put("ac7-runtime-config", next);
+        return json(next);
+      }
+      if (request.method === "POST" && url.pathname.endsWith("/paint-bay/claim-signature")) {
+        const body = (await request.json()) as { signature?: string };
+        const signature = body.signature ?? "";
+        const used = ((await this.ctx.storage.get("paint-bay-used-signatures")) ?? []) as string[];
+        if (!signature) return json({ error: "signature required" }, 400);
+        if (used.includes(signature)) return json({ error: "Transaction signature already used", code: "signature_reuse" }, 400);
+        used.push(signature);
+        await this.ctx.storage.put("paint-bay-used-signatures", used);
+        return json({ ok: true, signature });
+      }
       return json({ error: "Not found" }, 404);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unknown error";

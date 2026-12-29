@@ -3,6 +3,8 @@ import { fetchState, getOrCreatePlayerId, sendAction, syncSeq } from "./api.js";
 import { UnderwaterScene } from "./scene.js";
 import { renderContextMenu, renderHud, renderLeft, renderRight, renderZoneMap } from "./ui.js";
 import { connectAndLinkWallet, emptyWalletUi, fetchWalletLink, type WalletUiState } from "./wallet.js";
+import { activateNftSkin, loadOwnedNfts } from "./paint-bay.js";
+import type { OwnedNftView } from "./ui.js";
 import type { GameAction, PlayerSnapshot, QualityLevel } from "@abyssal/shared";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#viewport")!;
@@ -29,6 +31,8 @@ const scene = new UnderwaterScene(canvas);
 const selected = { a: "", b: "" };
 let snapshot: PlayerSnapshot | null = null;
 let walletUi: WalletUiState = emptyWalletUi();
+let ownedNfts: OwnedNftView[] = [];
+let receiptNote = "";
 let lastError = "";
 let lastPaintKey = "";
 
@@ -89,6 +93,8 @@ function paintKey(next: PlayerSnapshot | null): string {
     next.vulnerability?.open ?? false,
     JSON.stringify(next.cosmetics ?? {}),
     walletUi.pubkey ?? "",
+    ownedNfts.map((nft) => nft.mint).join(","),
+    receiptNote,
   ].join("|");
 }
 
@@ -128,6 +134,34 @@ async function connectWallet(preferred: "phantom" | "solflare"): Promise<void> {
   }
 }
 
+async function readNfts(): Promise<void> {
+  try {
+    const body = await loadOwnedNfts(playerId);
+    ownedNfts = (body.nfts ?? []) as OwnedNftView[];
+    lastError = "";
+    lastPaintKey = "";
+    paint();
+  } catch (err) {
+    lastError = err instanceof Error ? err.message : String(err);
+    status.innerHTML = `<span class="error">${lastError}</span>`;
+  }
+}
+
+async function activateNft(mint: string, currency: "SOL" | "USDC"): Promise<void> {
+  try {
+    const body = await activateNftSkin(playerId, mint, currency);
+    snapshot = body.snapshot ?? snapshot;
+    if (snapshot) scene.applySnapshot(snapshot);
+    receiptNote = `${body.receipt.currency} fee ${body.receipt.feeLamports ?? body.receipt.feeUsdcUnits} · ${body.receipt.signature}`;
+    lastError = "";
+    lastPaintKey = "";
+    paint();
+  } catch (err) {
+    lastError = err instanceof Error ? err.message : String(err);
+    status.innerHTML = `<span class="error">${lastError}</span>`;
+  }
+}
+
 function paint(): void {
   renderHud(hud, snapshot, scene.fps, walletUi);
   if (snapshot) {
@@ -137,7 +171,14 @@ function paint(): void {
   }
   const key = paintKey(snapshot);
   if (key !== lastPaintKey) {
-    renderLeft(left, snapshot, { act, onLandmarkMenu: openMenu, onConnectWallet: connectWallet }, walletUi);
+    renderLeft(
+      left,
+      snapshot,
+      { act, onLandmarkMenu: openMenu, onConnectWallet: connectWallet, onLoadNfts: readNfts, onActivateNft: activateNft },
+      walletUi,
+      ownedNfts,
+      receiptNote,
+    );
     renderRight(right, snapshot, { act }, selected);
     renderZoneMap(zoneMapEl, snapshot);
     lastPaintKey = key;

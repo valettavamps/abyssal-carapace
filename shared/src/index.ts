@@ -31,3 +31,9 @@ export * from "./fixture-breeding.js";
 export * from "./base58.js";
 export * from "./solana.js";
 export * from "./siws.js";
+export * from "./metadata.js";
+export * from "./metadata-encode.js";
+
+export * from "./royalty.js";
+export * from "./paint-bay.js";
+

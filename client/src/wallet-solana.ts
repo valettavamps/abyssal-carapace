@@ -5,10 +5,19 @@ export interface LinkedWalletSession {
   name: string;
   pubkey: string;
   signMessage: (message: string) => Promise<string>;
+  signTransaction: (transaction: Uint8Array) => Promise<Uint8Array>;
 }
 
 interface SolanaSignMessageFeature {
   signMessage: (input: { account: WalletAccount; message: Uint8Array }) => Promise<Array<{ signature: Uint8Array }>>;
+}
+
+interface SolanaSignTransactionFeature {
+  signTransaction: (input: {
+    account: WalletAccount;
+    transaction: Uint8Array;
+    chain?: string;
+  }) => Promise<Array<{ signedTransaction: Uint8Array }>>;
 }
 
 interface StandardConnectFeature {
@@ -49,6 +58,7 @@ export async function connectStandardWallet(preferred?: "phantom" | "solflare"):
   if (!account) throw new Error(`${wallet.name} returned no account`);
   const signer = wallet.features["solana:signMessage"] as SolanaSignMessageFeature | undefined;
   if (!signer) throw new Error(`${wallet.name} does not support solana:signMessage`);
+  const txSigner = wallet.features["solana:signTransaction"] as SolanaSignTransactionFeature | undefined;
   return {
     name: wallet.name,
     pubkey: account.address,
@@ -60,11 +70,28 @@ export async function connectStandardWallet(preferred?: "phantom" | "solflare"):
       for (const byte of result.signature) binary += String.fromCharCode(byte);
       return btoa(binary);
     },
+    signTransaction: async (transaction: Uint8Array) => {
+      if (!txSigner) throw new Error(`${wallet.name} does not support solana:signTransaction`);
+      const [result] = await txSigner.signTransaction({
+        account,
+        transaction,
+        chain: "solana:devnet",
+      });
+      if (!result?.signedTransaction) throw new Error("Wallet returned no signed transaction");
+      return result.signedTransaction;
+    },
   };
+}
+
+let activeSession: LinkedWalletSession | null = null;
+
+export function getActiveWalletSession(): LinkedWalletSession | null {
+  return activeSession;
 }
 
 export async function linkWalletToGuest(playerId: string, preferred?: "phantom" | "solflare") {
   const session = await connectStandardWallet(preferred);
+  activeSession = session;
   const nonceRes = await fetch(`/api/player/${playerId}/wallet/nonce`, {
     method: "POST",
     headers: { "content-type": "application/json" },

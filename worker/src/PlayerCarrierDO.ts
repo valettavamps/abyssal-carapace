@@ -3,6 +3,18 @@ import { isLocalGrantHost, type GameAction, type WorldSocialState } from "@abyss
 import { PlayerCarrierEngine } from "./engine.js";
 import type { Env } from "./env.js";
 import { issueWalletNonce, linkWallet, loadWalletLink, walletView } from "./wallet.js";
+import { collectionMintFor, applyRuntimeEnv, type Ac7RuntimeConfig } from "./runtime-config.js";
+import { readOwnedCosmeticNfts } from "./nfts.js";
+import {
+  createPaintBayQuote,
+  fetchAndParsePayment,
+  listReceipts,
+  loadQuote,
+  paintBayPublicConfig,
+  storeReceipt,
+  verifyQuotePayment,
+} from "./paint-bay-server.js";
+import type { PaintBayCurrency } from "@abyssal/shared";
 
 export class PlayerCarrierDO extends DurableObject<Env> {
   private engine: PlayerCarrierEngine;
@@ -83,12 +95,91 @@ export class PlayerCarrierDO extends DurableObject<Env> {
         return json(await linkWallet(this.ctx.storage, this.env, playerId, body, Date.now()));
       }
 
+      if (request.method === "GET" && url.pathname.endsWith("/nfts")) {
+        const wallet = await loadWalletLink(this.ctx.storage);
+        if (!wallet.pubkey) return json({ error: "Wallet not linked", code: "wallet_unlinked" }, 400);
+        const runtime = await this.runtimeConfig();
+        const env = applyRuntimeEnv(this.env, runtime);
+        const nfts = await readOwnedCosmeticNfts(env, wallet.pubkey, collectionMintFor(env, runtime));
+        return json({ cluster: env.SOLANA_CLUSTER ?? "devnet", owner: wallet.pubkey, nfts, custody: "none" });
+      }
+
+      if (request.method === "POST" && url.pathname.endsWith("/paint-bay/quote")) {
+        const wallet = await loadWalletLink(this.ctx.storage);
+        if (!wallet.pubkey) return json({ error: "Wallet not linked", code: "wallet_unlinked" }, 400);
+        const body = (await request.json()) as { mint?: string; currency?: PaintBayCurrency };
+        const runtime = await this.runtimeConfig();
+        const env = applyRuntimeEnv(this.env, runtime);
+        const quote = await createPaintBayQuote(
+          this.ctx.storage,
+          env,
+          playerId,
+          body.mint ?? "",
+          body.currency === "USDC" ? "USDC" : "SOL",
+          Date.now(),
+        );
+        return json({ quote, config: paintBayPublicConfig(env) });
+      }
+
+      if (request.method === "GET" && url.pathname.endsWith("/paint-bay/receipts")) {
+        return json({ receipts: await listReceipts(this.ctx.storage) });
+      }
+
+      if (request.method === "POST" && url.pathname.endsWith("/paint-bay/activate")) {
+        const wallet = await loadWalletLink(this.ctx.storage);
+        if (!wallet.pubkey) return json({ error: "Wallet not linked", code: "wallet_unlinked" }, 400);
+        const body = (await request.json()) as { requestId?: string; signature?: string };
+        const quote = await loadQuote(this.ctx.storage, body.requestId ?? "");
+        if (!quote) return json({ error: "Unknown Paint-Bay request", code: "unknown_request" }, 400);
+        const signature = body.signature ?? "";
+        const world = this.env.OCEAN_WORLD.get(this.env.OCEAN_WORLD.idFromName("coratide-world"));
+        const claimed = await world.fetch("https://world/paint-bay/claim-signature", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ signature }),
+        });
+        if (!claimed.ok) return json(await claimed.json(), 400);
+        const runtime = await this.runtimeConfig();
+        const env = applyRuntimeEnv(this.env, runtime);
+        const parsed = await fetchAndParsePayment(env, signature, quote.treasury, quote.usdcMint);
+        verifyQuotePayment(parsed, quote, wallet.pubkey, Date.now());
+        const nfts = await readOwnedCosmeticNfts(env, wallet.pubkey, collectionMintFor(env, runtime));
+        const owned = nfts.find((entry) => entry.mint === quote.mint);
+        if (!owned) return json({ error: "Linked wallet does not hold this cosmetic NFT", code: "nft_missing" }, 400);
+        if (!owned.royalty.pass) return json({ error: "Royalty metadata failed Magic Eden checks", code: "royalty_failed", royalty: owned.royalty }, 400);
+        const snapshot = await this.engine.activatePaidSkin(playerId, owned.skin);
+        const receipt = await storeReceipt(this.ctx.storage, {
+          requestId: quote.requestId,
+          playerId,
+          wallet: wallet.pubkey,
+          mint: quote.mint,
+          currency: quote.currency,
+          feeLamports: quote.currency === "SOL" ? quote.amount : null,
+          feeUsdcUnits: quote.currency === "USDC" ? quote.amount : null,
+          treasury: quote.treasury,
+          signature,
+          cluster: env.SOLANA_CLUSTER ?? "devnet",
+          memo: quote.memo,
+          confirmed: true,
+          activatedSkinId: owned.skin.skinId,
+          slot: owned.skin.slot,
+          loggedAt: Date.now(),
+        });
+        return json({ receipt, snapshot, royalty: owned.royalty });
+      }
+
       return json({ error: "Not found" }, 404);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Unknown error";
       const code = err instanceof Error ? (err as Error & { code?: string }).code : undefined;
       return json({ error: message, reason: message, code: code ?? null }, 400);
     }
+  }
+
+  private async runtimeConfig(): Promise<Ac7RuntimeConfig> {
+    const world = this.env.OCEAN_WORLD.get(this.env.OCEAN_WORLD.idFromName("coratide-world"));
+    const res = await world.fetch("https://world/ac7-config");
+    return ((await res.json()) as Ac7RuntimeConfig) ?? {};
   }
 
   override async alarm(): Promise<void> {

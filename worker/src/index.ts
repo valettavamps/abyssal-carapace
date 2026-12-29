@@ -23,7 +23,80 @@ export default {
       return withCors(json({ ok: true, service: "coratide", gate: 3, title: "Coratide", walletRequired: false }));
     }
 
+    if (url.pathname === "/api/audit/custody") {
+      const { auditRuntimeRecords } = await import("./custody.js");
+      const runtime = auditRuntimeRecords({
+        cluster: env.SOLANA_CLUSTER ?? "devnet",
+        treasury: env.PAINT_BAY_TREASURY ?? "",
+        collectionMint: env.CORATIDE_COLLECTION_MINT ?? "",
+      });
+      return withCors(
+        json({
+          ...runtime,
+          serverHoldsPrivateKeys: false,
+          serverSignsForUsers: false,
+          nftCustody: "none",
+        }),
+      );
+    }
+
     const world = () => env.OCEAN_WORLD.get(env.OCEAN_WORLD.idFromName("coratide-world"));
+
+    if (url.pathname === "/api/solana/blockhash") {
+      const runtimeRes = await world().fetch("https://world/ac7-config");
+      const runtime = (await runtimeRes.json()) as { rpcUrl?: string; cluster?: string };
+      const { solanaRpc } = await import("./solana-rpc.js");
+      const result = await solanaRpc<{ value: { blockhash: string; lastValidBlockHeight: number } }>(
+        runtime.rpcUrl ?? env.SOLANA_RPC_URL ?? "https://api.devnet.solana.com",
+        runtime.cluster ?? env.SOLANA_CLUSTER ?? "devnet",
+        "getLatestBlockhash",
+        [{ commitment: "confirmed" }],
+      );
+      return withCors(json(result.value));
+    }
+
+    if (url.pathname === "/api/solana/send") {
+      if (request.method !== "POST") return withCors(json({ error: "POST required" }, 405));
+      const runtimeRes = await world().fetch("https://world/ac7-config");
+      const runtime = (await runtimeRes.json()) as { rpcUrl?: string; cluster?: string };
+      const body = (await request.json()) as { transaction?: string };
+      const { solanaRpc } = await import("./solana-rpc.js");
+      const signature = await solanaRpc<string>(
+        runtime.rpcUrl ?? env.SOLANA_RPC_URL ?? "https://api.devnet.solana.com",
+        runtime.cluster ?? env.SOLANA_CLUSTER ?? "devnet",
+        "sendTransaction",
+        [body.transaction, { encoding: "base64", skipPreflight: false, preflightCommitment: "confirmed" }],
+      );
+      return withCors(json({ signature }));
+    }
+
+    if (url.pathname === "/api/solana/config") {
+      const runtimeRes = await world().fetch("https://world/ac7-config");
+      const runtime = (await runtimeRes.json()) as { rpcUrl?: string; cluster?: string; collectionMint?: string };
+      return withCors(
+        json({
+          cluster: runtime.cluster ?? env.SOLANA_CLUSTER ?? "devnet",
+          rpcUrl: runtime.rpcUrl ?? env.SOLANA_RPC_URL ?? "https://api.devnet.solana.com",
+          treasury: env.PAINT_BAY_TREASURY,
+          feeLamports: Number(env.PAINT_BAY_FEE_LAMPORTS ?? 1_000_000),
+          feeUsdcUnits: Number(env.PAINT_BAY_FEE_USDC_UNITS ?? 10_000),
+          usdcMint: env.USDC_MINT_DEVNET,
+          collectionMint: runtime.collectionMint ?? env.CORATIDE_COLLECTION_MINT ?? null,
+          custody: "none",
+          walletRequired: false,
+        }),
+      );
+    }
+
+    if (url.pathname === "/api/fixtures/ac7-runtime") {
+      if (!isLocalGrantHost(url.hostname)) {
+        return withCors(json({ error: "Runtime Solana config is local/dev only" }, 403));
+      }
+      if (request.method !== "POST") return withCors(json({ error: "POST required" }, 405));
+      const dest = new URL(request.url);
+      dest.pathname = "/ac7-config";
+      return withCors(await world().fetch(new Request(dest.toString(), request)));
+    }
 
     if (url.pathname === "/api/world/map" || url.pathname === "/api/world/state") {
       const dest = new URL(request.url);
@@ -109,6 +182,19 @@ export default {
       const dest = new URL(request.url);
       dest.searchParams.set("playerId", playerId);
       dest.pathname = "/overview";
+      return withCors(await stub.fetch(new Request(dest.toString(), request)));
+    }
+
+    const nftMatch = url.pathname.match(/^\/api\/player\/([^/]+)\/(nfts|paint-bay\/(?:quote|activate|receipts))$/);
+    if (nftMatch) {
+      const playerId = decodeURIComponent(nftMatch[1] ?? "");
+      if (!/^[a-zA-Z0-9_-]{3,80}$/.test(playerId)) {
+        return withCors(json({ error: "Invalid player id" }, 400));
+      }
+      const stub = env.PLAYER_CARRIER.get(env.PLAYER_CARRIER.idFromName(playerId));
+      const dest = new URL(request.url);
+      dest.searchParams.set("playerId", playerId);
+      dest.pathname = `/${nftMatch[2]}`;
       return withCors(await stub.fetch(new Request(dest.toString(), request)));
     }
 

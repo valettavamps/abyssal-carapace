@@ -81,6 +81,10 @@ export class PlayerCarrierEngine {
     return snapshotPlayer(next.player, now, next.world);
   }
 
+  async activatePaidSkin(playerId: string, skin: unknown): Promise<PlayerSnapshot> {
+    return this.act(playerId, { type: "grantSkin", skin }, { allowCosmeticGrant: true });
+  }
+
   async breedOdds(playerId: string, parentA: string, parentB: string) {
     const player = await this.loadOrCreate(playerId);
     const a = player.hatchery.pilots.find((pilot) => pilot.id === parentA);
