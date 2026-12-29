@@ -171,6 +171,7 @@ export class UnderwaterScene {
   private readonly droneRear = new THREE.Vector3();
   private readonly trailSide = new THREE.Vector3();
   private readonly trailDir = new THREE.Vector3();
+  private readonly trailView = new THREE.Vector3();
   private readonly upAxis = new THREE.Vector3(0, 1, 0);
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -185,8 +186,11 @@ export class UnderwaterScene {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.debug.onShaderError = (_gl, _program, vs, fs) => {
-      this.webglErrors.push(`shader ${vs} ${fs}`);
+    this.renderer.debug.onShaderError = (gl, program, vs, fs) => {
+      const detail = [gl.getProgramInfoLog(program), gl.getShaderInfoLog(vs), gl.getShaderInfoLog(fs)]
+        .filter(Boolean)
+        .join(" | ");
+      this.webglErrors.push(detail || "shader compile failed");
     };
     this.maxAnisotropy = this.renderer.capabilities.getMaxAnisotropy();
 
@@ -599,9 +603,9 @@ export class UnderwaterScene {
       new THREE.ShaderMaterial({
         transparent: true,
         depthWrite: false,
-        blending: THREE.NormalBlending,
+        blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
-        uniforms: { uOpacity: { value: 0.42 } },
+        uniforms: { uOpacity: { value: 0.7 } },
         vertexShader: `
           varying vec2 vUv;
           varying vec3 vColor;
@@ -616,11 +620,12 @@ export class UnderwaterScene {
           varying vec2 vUv;
           varying vec3 vColor;
           void main() {
-            float edge = smoothstep(0.0, 0.45, vUv.y) * smoothstep(1.0, 0.55, vUv.y);
-            float tail = pow(clamp(1.0 - vUv.x, 0.0, 1.0), 2.6);
+            float edge = smoothstep(0.0, 0.38, vUv.y) * smoothstep(1.0, 0.62, vUv.y);
+            float tail = pow(clamp(1.0 - vUv.x, 0.0, 1.0), 1.35);
             float alpha = edge * tail * uOpacity;
             if (alpha < 0.02) discard;
-            gl_FragColor = vec4(vColor, alpha);
+            vec3 glow = mix(vColor, vec3(0.82, 0.97, 1.0), 0.35);
+            gl_FragColor = vec4(glow, alpha);
           }
         `,
         vertexColors: true,
@@ -693,8 +698,9 @@ export class UnderwaterScene {
   private animateDrones(t: number, dt: number): void {
     const origin = this.carrier.position;
     let bubbleCursor = 0;
-    const bubbleCap = Math.min(this.preset.bubbleParticles, MAX_TRAIL_DRONES * 8);
+    const bubbleCap = this.preset.bubbleParticles;
     const bubblePos = this.bubbles.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const bubblesPerDrone = this.quality === "low" ? 3 : this.quality === "medium" ? 5 : 6;
     this.drones.forEach((drone, i) => {
       if (!drone.root.visible) {
         this.clearTrail(drone);
@@ -715,10 +721,12 @@ export class UnderwaterScene {
       this.droneFlight.copy(drone.root.position).sub(this.dronePrev);
       if (this.droneFlight.lengthSq() > 0.00001) drone.root.rotation.y = Math.atan2(this.droneFlight.x, this.droneFlight.z);
       this.updateTrail(drone);
-      if (bubbleCursor < bubbleCap) {
-        this.droneRear.set(0, 0.02, -0.35).applyAxisAngle(this.upAxis, drone.root.rotation.y).add(drone.root.position);
-        const rise = (t * 0.55 + i * 0.2) % 0.7;
-        bubblePos.setXYZ(bubbleCursor, this.droneRear.x, this.droneRear.y + rise, this.droneRear.z);
+      this.droneRear.set(0, 0.04, -0.46).applyAxisAngle(this.upAxis, drone.root.rotation.y).add(drone.root.position);
+      for (let b = 0; b < bubblesPerDrone && bubbleCursor < bubbleCap; b++) {
+        const life = (t * 0.42 + i * 0.17 + b * 0.31) % 1;
+        const rise = 0.06 + life * 0.72;
+        const drift = Math.sin(t * 1.4 + i + b) * 0.05;
+        bubblePos.setXYZ(bubbleCursor, this.droneRear.x + drift, this.droneRear.y + rise, this.droneRear.z + drift * 0.4);
         bubbleCursor += 1;
       }
     });
@@ -730,15 +738,31 @@ export class UnderwaterScene {
   private updateTrail(drone: DroneVisual): void {
     const segments = this.preset.trailSegments;
     const positions = drone.trailPositions;
-    for (let i = segments - 1; i > 0; i--) {
-      positions[i * 3] = positions[(i - 1) * 3]!;
-      positions[i * 3 + 1] = positions[(i - 1) * 3 + 1]!;
-      positions[i * 3 + 2] = positions[(i - 1) * 3 + 2]!;
+    this.droneRear.set(0, 0.02, -0.5).applyAxisAngle(this.upAxis, drone.root.rotation.y);
+    const hx = drone.root.position.x + this.droneRear.x;
+    const hy = drone.root.position.y + this.droneRear.y;
+    const hz = drone.root.position.z + this.droneRear.z;
+    if (!drone.trail.visible) {
+      for (let i = 0; i < segments; i++) {
+        positions[i * 3] = hx;
+        positions[i * 3 + 1] = hy;
+        positions[i * 3 + 2] = hz;
+      }
+    } else {
+      const dx = hx - positions[3]!;
+      const dy = hy - positions[4]!;
+      const dz = hz - positions[5]!;
+      if (dx * dx + dy * dy + dz * dz > 0.032) {
+        for (let i = segments - 1; i > 0; i--) {
+          positions[i * 3] = positions[(i - 1) * 3]!;
+          positions[i * 3 + 1] = positions[(i - 1) * 3 + 1]!;
+          positions[i * 3 + 2] = positions[(i - 1) * 3 + 2]!;
+        }
+      }
     }
-    this.droneRear.set(0, 0, -0.42).applyAxisAngle(this.upAxis, drone.root.rotation.y);
-    positions[0] = drone.root.position.x + this.droneRear.x;
-    positions[1] = drone.root.position.y + this.droneRear.y;
-    positions[2] = drone.root.position.z + this.droneRear.z;
+    positions[0] = hx;
+    positions[1] = hy;
+    positions[2] = hz;
 
     const geo = drone.trail.geometry;
     const verts = geo.getAttribute("position") as THREE.BufferAttribute;
@@ -748,20 +772,34 @@ export class UnderwaterScene {
       const px = positions[i * 3]!;
       const py = positions[i * 3 + 1]!;
       const pz = positions[i * 3 + 2]!;
+      const prev = Math.max(0, i - 1);
       const next = Math.min(segments - 1, i + 1);
-      const dx = positions[next * 3]! - px;
-      const dz = positions[next * 3 + 2]! - pz;
+      const dx = positions[prev * 3]! - positions[next * 3]!;
+      const dz = positions[prev * 3 + 2]! - positions[next * 3 + 2]!;
       this.trailDir.set(dx, 0, dz);
       if (this.trailDir.lengthSq() < 1e-6) this.trailDir.set(0, 0, 1);
       this.trailDir.normalize();
-      this.trailSide.crossVectors(this.trailDir, this.upAxis).normalize();
+      this.camera.getWorldDirection(this.trailView);
+      this.trailSide.crossVectors(this.trailDir, this.trailView);
+      if (this.trailSide.lengthSq() < 1e-6) this.trailSide.crossVectors(this.trailDir, this.upAxis);
+      this.trailSide.normalize();
       const along = segments <= 1 ? 0 : i / (segments - 1);
-      const width = 0.008 + (1 - along) * 0.034;
-      verts.setXYZ(i * 2, px + this.trailSide.x * width, py + 0.02, pz + this.trailSide.z * width);
-      verts.setXYZ(i * 2 + 1, px - this.trailSide.x * width, py + 0.02, pz - this.trailSide.z * width);
+      const width = 0.014 + (1 - along) * 0.09;
+      verts.setXYZ(
+        i * 2,
+        px + this.trailSide.x * width,
+        py + this.trailSide.y * width,
+        pz + this.trailSide.z * width,
+      );
+      verts.setXYZ(
+        i * 2 + 1,
+        px - this.trailSide.x * width,
+        py - this.trailSide.y * width,
+        pz - this.trailSide.z * width,
+      );
       uvs.setXY(i * 2, along, 0);
       uvs.setXY(i * 2 + 1, along, 1);
-      const fade = 0.35 + (1 - along) * 0.65;
+      const fade = 0.25 + (1 - along) * 0.75;
       colors.setXYZ(i * 2, drone.glowColor.r * fade, drone.glowColor.g * fade, drone.glowColor.b * fade);
       colors.setXYZ(i * 2 + 1, drone.glowColor.r * fade, drone.glowColor.g * fade, drone.glowColor.b * fade);
     }
@@ -916,13 +954,16 @@ export class UnderwaterScene {
       new THREE.PointsMaterial({
         map: this.sprite,
         color: 0x9af6ff,
-        size: 0.16,
+        size: 0.42,
         transparent: true,
-        opacity: 0.78,
-        blending: THREE.AdditiveBlending,
+        opacity: 0.9,
+        blending: THREE.NormalBlending,
         depthWrite: false,
+        sizeAttenuation: true,
       }),
     );
+    points.frustumCulled = false;
+    points.renderOrder = 2;
     this.scene.add(points);
     return points;
   }
@@ -936,13 +977,13 @@ export class UnderwaterScene {
       new THREE.Vector3(19, 1.35, -15),
     ]);
     const mesh = new THREE.Mesh(
-      new THREE.TubeGeometry(curve, 96, 0.18, 10, false),
+      new THREE.TubeGeometry(curve, 64, 0.045, 6, false),
       new THREE.MeshLambertMaterial({
         color: 0x7af6ff,
-        emissive: 0x2ad8f0,
-        emissiveIntensity: 1.15,
+        emissive: 0x1aa8c4,
+        emissiveIntensity: 0.7,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.55,
       }),
     );
     this.scene.add(mesh);
