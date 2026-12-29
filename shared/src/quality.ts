@@ -20,22 +20,22 @@ export interface QualityPreset {
 export const QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
   low: {
     level: "low",
-    pixelRatioCap: 0.38,
+    pixelRatioCap: 0.22,
     shadows: false,
     bloom: false,
     ambientOcclusion: false,
     colorGrade: false,
     vignette: true,
-    caustics: false,
+    caustics: true,
     clearcoat: false,
-    marineSnow: 120,
-    trailSegments: 8,
-    bubbleParticles: 40,
-    godRays: 2,
+    marineSnow: 48,
+    trailSegments: 7,
+    bubbleParticles: 24,
+    godRays: 1,
   },
   medium: {
     level: "medium",
-    pixelRatioCap: 1.5,
+    pixelRatioCap: 1.25,
     shadows: true,
     bloom: true,
     ambientOcclusion: false,
@@ -43,9 +43,9 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
     vignette: true,
     caustics: true,
     clearcoat: true,
-    marineSnow: 260,
-    trailSegments: 12,
-    bubbleParticles: 80,
+    marineSnow: 280,
+    trailSegments: 14,
+    bubbleParticles: 96,
     godRays: 4,
   },
   high: {
@@ -58,10 +58,10 @@ export const QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
     vignette: true,
     caustics: true,
     clearcoat: true,
-    marineSnow: 480,
-    trailSegments: 16,
-    bubbleParticles: 160,
-    godRays: 5,
+    marineSnow: 520,
+    trailSegments: 18,
+    bubbleParticles: 180,
+    godRays: 6,
   },
 };
 
@@ -90,7 +90,8 @@ export function detectQuality(input: QualityDetectInput = {}): QualityLevel {
   }
   if (fps != null && fps < 30) return "low";
   if (fps != null && fps < 50) return "medium";
-  if (cores > 0 && cores <= 4) return "medium";
+  if (cores > 0 && cores <= 4) return "low";
+  if (cores > 0 && cores <= 8) return "medium";
   if (!renderer && cores <= 0 && fps == null) return "medium";
   return "high";
 }

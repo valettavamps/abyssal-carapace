@@ -54,6 +54,26 @@ function paint(): void {
   }
 }
 
+async function probeQuality(): Promise<void> {
+  if (localStorage.getItem("abyssal-carapace-quality")) return;
+  const samples: number[] = [];
+  const started = performance.now();
+  await new Promise<void>((resolve) => {
+    const tick = () => {
+      samples.push(scene.fps);
+      if (performance.now() - started > 1200) resolve();
+      else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  const measured = samples.filter((fps) => fps > 0);
+  const probeFps = measured.length ? measured.reduce((a, b) => a + b, 0) / measured.length : scene.fps;
+  if (probeFps > 0 && probeFps < 30 && scene.getQuality() !== "low") {
+    scene.setQuality("low", false);
+    syncQualityButtons();
+  }
+}
+
 function syncQualityButtons(): void {
   const level = scene.getQuality();
   qualityToggle.querySelectorAll<HTMLButtonElement>("[data-quality]").forEach((btn) => {
@@ -86,18 +106,13 @@ async function boot(): Promise<void> {
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
+  await probeQuality();
+  syncQualityButtons();
 
   setInterval(() => {
     refresh()
       .then(() => {
-        renderHud(hud, snapshot, scene.fps);
-        if (snapshot) {
-          status.textContent = lastError
-            ? lastError
-            : `Guest ${playerId} · ore ${snapshot.coralOre.toFixed(1)} · pilots ${snapshot.hatchery.pilots.length}/12 · models ${scene.loadedModels.size}/7`;
-          const cargo = document.querySelector("#hud-cargo");
-          if (cargo) cargo.textContent = `${snapshot.derived.cargoUsed.toFixed(1)} / ${snapshot.derived.cargoCapacity}`;
-        }
+      paint();
       })
       .catch((err) => {
         lastError = err instanceof Error ? err.message : String(err);
