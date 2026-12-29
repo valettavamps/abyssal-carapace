@@ -3,7 +3,7 @@ import { fetchState, getOrCreatePlayerId, sendAction, syncSeq } from "./api.js";
 import { UnderwaterScene } from "./scene.js";
 import { renderContextMenu, renderHud, renderLeft, renderRight, renderZoneMap } from "./ui.js";
 import { connectAndLinkWallet, emptyWalletUi, fetchWalletLink, type WalletUiState } from "./wallet.js";
-import { activateNftSkin, loadOwnedNfts } from "./paint-bay.js";
+import { activateNftSkin, loadOwnedNfts, loadPaintBayReceipts } from "./paint-bay.js";
 import type { OwnedNftView } from "./ui.js";
 import type { GameAction, PlayerSnapshot, QualityLevel } from "@abyssal/shared";
 
@@ -234,6 +234,11 @@ async function boot(): Promise<void> {
   syncQualityButtons();
   await refresh();
   walletUi = await fetchWalletLink(playerId);
+  const receipts = await loadPaintBayReceipts(playerId);
+  const last = receipts.at(-1);
+  if (last) {
+    receiptNote = `${last.currency} fee ${last.feeLamports ?? last.feeUsdcUnits} · memo ${last.memo} · ${last.signature}`;
+  }
   paint();
   status.textContent = `Sunlit Shallows online · ${scene.loadedModels.size} .glb models loaded`;
 

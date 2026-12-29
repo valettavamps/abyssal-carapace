@@ -4,11 +4,16 @@ export async function solanaRpc<T>(rpcUrl: string, cluster: string, method: stri
   assertDevnetOnly(cluster, rpcUrl);
   const response = await fetch(rpcUrl, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json",
+      "user-agent": "coratide-devnet-reader",
+    },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   });
   if (!response.ok) {
-    throw Object.assign(new Error(`Solana RPC HTTP ${response.status}`), { code: "rpc_error" });
+    const detail = await response.text();
+    throw Object.assign(new Error(`Solana RPC HTTP ${response.status}: ${detail.slice(0, 180)}`), { code: "rpc_error" });
   }
   const body = (await response.json()) as { result?: T; error?: { message?: string } };
   if (body.error) {
