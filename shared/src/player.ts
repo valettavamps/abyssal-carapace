@@ -66,10 +66,24 @@ import {
   createGuild,
   emptyWorldSocial,
   guildForPlayer,
+  inviteToGuild,
   joinGuild,
+  leaveGuild,
   normalizeWorld,
+  postGuildChat,
   type WorldSocialState,
 } from "./guild.js";
+import {
+  applyOutpostDamage,
+  deployOutpost,
+  dockAtOutpost,
+  harvestBonusFor,
+  nearbyOutpost,
+  rearmAtOutpost,
+  repairAtOutpost,
+  upsertOutpostCombatants,
+  vulnerabilityWindow,
+} from "./outpost.js";
 import {
   applyCombatCommand,
   applyPendingDefeat,
@@ -143,7 +157,8 @@ export function tickPlayer(state: PlayerState, now: number, world: WorldSocialSt
   world: WorldSocialState;
 } {
   let next = normalizePlayer(state, now);
-  next = applyMining(next, now);
+  let socialPreview = normalizeWorld(world);
+  next = applyMining(next, now, harvestBonusFor(next, socialPreview));
   const drones = { ...next.drones };
   for (const role of DRONE_ROLES) {
     drones[role] = { ...drones[role], glow: resolveDroneGlow(drones[role].glow) };
@@ -158,11 +173,17 @@ export function tickPlayer(state: PlayerState, now: number, world: WorldSocialSt
     social = stepped.world;
   }
   social = mergeCombat(social, upsertPlayerCombatant(social, next, now));
+  social = { ...social, ...upsertOutpostCombatants({ ...social, outposts: social.outposts }, now) };
   social = mergeCombat(social, tickCombatWorld(social, now));
   social = mergeCombat(social, settleDefeats(social, now));
+  social = applyOutpostDamage(social, now);
   next = applyPendingDefeat(next, social, now);
   next = syncPlayerFromCombatant(next, social);
   social = mergeCombat(social, upsertPlayerCombatant(social, next, now));
+  social = { ...social, ...upsertOutpostCombatants({ ...social, outposts: social.outposts }, now) };
+  if (next.docked && next.dockedAt?.startsWith("outpost-") && !social.outposts.some((entry) => entry.id === next.dockedAt)) {
+    next = { ...next, docked: false, dockedAt: null };
+  }
   return { player: next, world: social };
 }
 
@@ -221,11 +242,12 @@ export function snapshotPlayer(
     ? social.guildBookmarks.filter((bookmark) => bookmark.guildId === guild.id)
     : [];
   const bookmarks = [...player.personalBookmarks, ...guildBookmarks];
+  const harvestBonus = harvestBonusFor(player, social);
   return {
     ...player,
     guildId: guild?.id ?? player.guildId,
     serverNow: now,
-    derived: deriveStats(player, miningRate(player)),
+    derived: deriveStats(player, miningRate(player, harvestBonus)),
     training: activeTraining(player.skills, now),
     zone: {
       id: zone.id,
@@ -239,9 +261,24 @@ export function snapshotPlayer(
     combatLog: social.combatLog ?? [],
     nearby: nearbyCombatants(social, player, now),
     wrecks: (social.wrecks ?? []).filter((wreck) => wreck.zoneId === player.zoneId && !wreck.lootedBy),
+    guild: guild ?? null,
+    outposts: social.outposts ?? [],
+    vulnerability: vulnerabilityWindow(now),
+    harvestBonus,
     overview: [
       ...overviewWithDiscoveries(player.zoneId, player.discoveredAnomalyIds, bookmarks),
-      ...nearbyCombatants(social, player, now).map((entry) => ({
+      ...(social.outposts ?? [])
+        .filter((outpost) => outpost.zoneId === player.zoneId)
+        .map((outpost) => ({
+          id: outpost.id,
+          kind: "guild_outpost",
+          name: outpost.name,
+          position: outpost.position,
+          source: "landmark" as const,
+        })),
+      ...nearbyCombatants(social, player, now)
+        .filter((entry) => entry.kind !== "outpost")
+        .map((entry) => ({
         id: entry.id,
         kind: entry.kind === "npc" ? "hunter" : "carrier",
         name: entry.kind === "npc" ? "Twilight Hunter" : `Carrier ${entry.id}`,
@@ -512,6 +549,40 @@ export function applyWorldAction(
       social = joinGuild(social, action.guildId, next.playerId);
       return { player: { ...next, guildId: action.guildId }, world: social };
     }
+    case "inviteGuild": {
+      const guild = guildForPlayer(social, next.playerId);
+      if (!guild) throw new Error("Join a guild before inviting");
+      if (!action.inviteeId && !action.targetId) throw new Error("inviteeId required");
+      social = inviteToGuild(social, guild.id, next.playerId, action.inviteeId ?? action.targetId ?? "");
+      return { player: next, world: social };
+    }
+    case "leaveGuild": {
+      social = leaveGuild(social, next.playerId);
+      if (next.dockedAt?.startsWith("outpost-")) {
+        next = { ...next, docked: false, dockedAt: null };
+      }
+      return { player: { ...next, guildId: null }, world: social };
+    }
+    case "guildChat": {
+      social = postGuildChat(social, next.playerId, action.message ?? action.bookmarkName ?? "", now);
+      return { player: next, world: social };
+    }
+    case "deployOutpost": {
+      const deployed = deployOutpost(social, next, action.anchorId ?? action.landmarkId ?? action.targetId, now);
+      social = deployed.world;
+      social = { ...social, ...upsertOutpostCombatants({ ...social, outposts: social.outposts }, now) };
+      return { player: { ...next, guildId: deployed.outpost.guildId }, world: social };
+    }
+    case "outpostRepair": {
+      next = repairAtOutpost(social, next, now);
+      social = mergeCombat(social, upsertPlayerCombatant(social, next, now));
+      return { player: next, world: social };
+    }
+    case "outpostRearm": {
+      next = rearmAtOutpost(social, next, now);
+      social = mergeCombat(social, upsertPlayerCombatant(social, next, now));
+      return { player: next, world: social };
+    }
     case "aggress": {
       return { player: { ...next, aggression: scheduleAggression(next.zoneId, now) }, world: social };
     }
@@ -535,9 +606,15 @@ export function applyWorldAction(
       const zone = zoneById(next.zoneId);
       const dockPos = zone.beach?.dock ?? zone.buoyStation?.position;
       const dockId = zone.beach ? `${zone.beach.id}-dock` : zone.buoyStation?.id;
+      if (dockPos && dockId && distance(next.position, dockPos) <= DOCK_RANGE) {
+        return { player: { ...next, docked: true, dockedAt: dockId, nav: idleNav() }, world: social };
+      }
+      if (nearbyOutpost(social, next) || (social.outposts ?? []).some((entry) => entry.zoneId === next.zoneId)) {
+        const docked = dockAtOutpost(social, next);
+        return { player: { ...docked.player, nav: idleNav() }, world: social };
+      }
       if (!dockPos || !dockId) throw new Error("No station to dock in this zone");
-      if (distance(next.position, dockPos) > DOCK_RANGE) throw new Error("Move closer to the station to dock");
-      return { player: { ...next, docked: true, dockedAt: dockId, nav: idleNav() }, world: social };
+      throw new Error("Move closer to the station to dock");
     }
     case "undock": {
       return { player: { ...next, docked: false, dockedAt: null }, world: social };
@@ -554,12 +631,15 @@ export function applyWorldAction(
     case "lootWreck":
     case "commandDrone": {
       social = mergeCombat(social, upsertPlayerCombatant(social, next, now));
+      social = { ...social, ...upsertOutpostCombatants({ ...social, outposts: social.outposts }, now) };
       const fought = applyCombatCommand(social, next, action, now);
       next = fought.player;
       social = mergeCombat(social, fought.world);
       social = mergeCombat(social, settleDefeats(social, now));
+      social = applyOutpostDamage(social, now);
       next = applyPendingDefeat(next, social, now);
       next = syncPlayerFromCombatant(next, social);
+      social = { ...social, ...upsertOutpostCombatants({ ...social, outposts: social.outposts }, now) };
       return { player: next, world: social };
     }
     case "repairShell": {
@@ -650,6 +730,10 @@ function resolveTarget(player: PlayerState, world: WorldSocialState, targetId?: 
   const wreck = world.wrecks?.find((entry) => entry.id === targetId);
   if (wreck && wreck.zoneId === player.zoneId) {
     return { id: wreck.id, position: wreck.position, name: wreck.id };
+  }
+  const outpost = world.outposts?.find((entry) => entry.id === targetId || entry.anchorId === targetId);
+  if (outpost && outpost.zoneId === player.zoneId) {
+    return { id: outpost.id, position: outpost.position, name: outpost.name };
   }
   throw new Error("Unknown or hidden target");
 }

@@ -88,6 +88,22 @@ export function validateClientPacket(
     }
   }
 
+  if (action.type === "joinGuild" || action.type === "inviteGuild" || action.type === "createGuild") {
+    if (action.guildId != null && !/^[a-zA-Z0-9:_-]{2,80}$/.test(action.guildId)) {
+      return reject("forged_id", "Forged guild id");
+    }
+    if (action.inviteeId != null && !/^[a-zA-Z0-9_-]{3,80}$/.test(action.inviteeId)) {
+      return reject("forged_id", "Forged player id");
+    }
+  }
+
+  if (action.type === "deployOutpost") {
+    const anchorId = action.anchorId ?? action.landmarkId ?? action.targetId;
+    if (anchorId != null && !/^[a-zA-Z0-9:_-]{2,80}$/.test(anchorId)) {
+      return reject("forged_id", "Forged anchor id");
+    }
+  }
+
   return { ok: true };
 }
 

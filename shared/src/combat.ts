@@ -2,6 +2,7 @@ import { currentLevel } from "./skills.js";
 import { DRONE_ROLES, type BaySlot, type DroneRole, type PlayerState } from "./types.js";
 import { HOME_ZONE_ID, TICK_MS, distance, zoneById, type Vec3 } from "./world.js";
 import { homeRespawnPoint } from "./home.js";
+import { isOutpostVulnerable } from "./vulnerability.js";
 
 export const WEAPON_RANGE = 32;
 export const STANDARD_VOLLEY = 54;
@@ -54,7 +55,7 @@ export interface CombatLogEntry {
 
 export interface Combatant {
   id: string;
-  kind: "player" | "npc";
+  kind: "player" | "npc" | "outpost";
   zoneId: string;
   position: Vec3;
   hull: number;
@@ -289,6 +290,9 @@ export function applyCombatCommand(
     if (target.kind === "player" && !pvpAllowed(nextPlayer.zoneId)) {
       throw new Error("PvP is locked in Highsec");
     }
+    if (target.kind === "outpost" && !pvpAllowed(nextPlayer.zoneId)) {
+      throw new Error("Outposts can only be attacked in Lowsec or Nullsec");
+    }
     if (distance(nextPlayer.position, target.position) > WEAPON_RANGE) {
       throw new Error("Target is out of range");
     }
@@ -318,6 +322,9 @@ export function applyCombatCommand(
     }
     if (target.kind === "player" && !pvpAllowed(nextPlayer.zoneId)) {
       throw new Error("PvP is locked in Highsec");
+    }
+    if (target.kind === "outpost" && !pvpAllowed(nextPlayer.zoneId)) {
+      throw new Error("Outposts can only be attacked in Lowsec or Nullsec");
     }
     const volley = action.volley ?? "standard";
     if (volley === "heavy" && now < combat.heavyReadyAt) throw new Error("Heavy volley is cooling down");
@@ -411,6 +418,38 @@ function resolveVolley(world: CombatWorld, attackerId: string, volley: "standard
     note: `${attackerId} fired a ${volley} volley at ${target.id} for ${raw}`,
   });
 
+  if (target.kind === "outpost") {
+    const vulnerable = isOutpostVulnerable(now);
+    const applied = vulnerable ? raw : 0;
+    const defender = {
+      ...target,
+      hull: vulnerable ? round3(Math.max(0, target.hull - applied)) : target.hull,
+    };
+    next = pushLog(next, now, {
+      kind: "hit",
+      attackerId,
+      targetId: defender.id,
+      damage: raw,
+      applied,
+      hull: defender.hull,
+      shield: defender.shield,
+      note: vulnerable
+        ? `${defender.id} outpost hull ${defender.hull}`
+        : `${defender.id} is outside the vulnerability window; 0 damage`,
+    });
+    return {
+      ...next,
+      combatants: {
+        ...next.combatants,
+        [attackerId]: {
+          ...attacker,
+          heavyReadyAt: volley === "heavy" ? now + HEAVY_COOLDOWN_MS : attacker.heavyReadyAt,
+        },
+        [defender.id]: defender,
+      },
+    };
+  }
+
   let remaining = raw;
   let defender = { ...target };
   const screenWasUp = defender.kind === "player" && droneScreenUp(defender);
@@ -499,6 +538,7 @@ export function settleDefeats(world: CombatWorld, now: number): CombatWorld {
   let next = world;
   for (const combatant of Object.values(next.combatants)) {
     if (combatant.hull > 0) continue;
+    if (combatant.kind === "outpost") continue;
     if (combatant.kind === "npc") {
       if (next.wrecks.some((wreck) => wreck.ownerId === combatant.id && !wreck.lootedBy)) continue;
       const wreck: LootWreck = {
@@ -697,7 +737,7 @@ export function syncPlayerFromCombatant(player: PlayerState, world: CombatWorld)
 export function nearbyCombatants(world: CombatWorld, player: PlayerState, now = 0): Combatant[] {
   return Object.values(world.combatants).filter((entry) => {
     if (entry.zoneId !== player.zoneId || entry.id === player.playerId || entry.hull <= 0) return false;
-    if (entry.kind === "npc") return true;
+    if (entry.kind === "npc" || entry.kind === "outpost") return true;
     if (!now || !entry.seenAt) return true;
     return now - entry.seenAt <= 120_000;
   });

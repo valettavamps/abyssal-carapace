@@ -79,6 +79,38 @@ export function renderLeft(el: HTMLElement, snapshot: PlayerSnapshot | null, han
       <button data-fire="heavy">Heavy volley</button>
       <button data-stopfire="1">Hold fire</button>
     </div>
+    <h2>Guild Compact</h2>
+    <div class="card" id="guild-panel">
+      ${
+        snapshot.guild
+          ? `<div class="row"><strong>${snapshot.guild.name}</strong><span class="pill">${snapshot.guild.memberIds.length}/25</span></div>
+            <div id="guild-roster">${snapshot.guild.memberIds.map((id) => `<div class="row"><span>${id}</span><span class="pill">member</span></div>`).join("")}</div>
+            <div class="row"><button data-leave-guild="1">Leave guild</button></div>
+            <div class="row"><input id="guild-invitee" placeholder="Invite player id" /><button data-invite="1">Invite</button></div>
+            <div class="guild-chat" id="guild-chat">${(snapshot.guild.chat ?? []).slice(-6).map((msg) => `<div class="row"><span>${msg.fromId}: ${msg.text}</span></div>`).join("") || `<p class="muted">No guild chat yet.</p>`}</div>
+            <div class="row"><input id="guild-chat-input" placeholder="Guild chat" /><button data-chat="1">Send</button></div>`
+          : `<p class="muted">No guild yet. Create a compact, then invite a mate.</p>
+            <div class="row"><input id="guild-name" placeholder="Guild name" value="Trench Compact" /><button class="amber" data-create-guild="1">Create guild</button></div>
+            <div class="row"><input id="guild-join-id" placeholder="Guild id" /><button data-join-guild="1">Join</button></div>`
+      }
+    </div>
+    <h3>Dark Water Outpost</h3>
+    <div class="card" id="outpost-panel">
+      <div class="row"><span>Window</span><span class="pill">${snapshot.vulnerability?.open ? "vulnerable" : "shielded"}</span></div>
+      <div class="row"><span>Harvest bonus</span><span>${(snapshot.harvestBonus ?? 1).toFixed(2)}x</span></div>
+      <div class="row"><span>Dock</span><span class="pill">${snapshot.docked ? snapshot.dockedAt ?? "docked" : "undocked"}</span></div>
+      <div class="row"><span>Hull / Shield</span><span>${Math.round(snapshot.combat?.hull ?? 0)} / ${Math.round(snapshot.combat?.shield ?? 0)}</span></div>
+      ${(snapshot.outposts ?? [])
+        .filter((outpost) => outpost.zoneId === snapshot.zoneId)
+        .map((outpost) => `<div class="row"><span>${outpost.name}</span><span class="pill">hull ${Math.round(outpost.hull)}</span></div>`)
+        .join("") || `<p class="muted">No outpost on this zone's Dark Water anchor.</p>`}
+      <div class="row">
+        <button class="amber" data-deploy="1">Deploy outpost</button>
+        <button data-outpost-repair="1">Repair</button>
+        <button data-outpost-rearm="1">Re-arm</button>
+        <button data-attack-outpost="1">Attack outpost</button>
+      </div>
+    </div>
     <h2>Sonar Overview</h2>
     <p class="muted">${snapshot.zone.name} · ${snapshot.zone.security}-sec · depth ${snapshot.zone.depth} m</p>
     <div class="card" id="overview-list">
@@ -154,6 +186,34 @@ export function renderLeft(el: HTMLElement, snapshot: PlayerSnapshot | null, han
   el.querySelector<HTMLButtonElement>("[data-home]")!.onclick = () => handlers.act({ type: "fastTravelHome" });
   el.querySelector<HTMLButtonElement>("[data-dock]")!.onclick = () =>
     handlers.act({ type: snapshot.docked ? "undock" : "dock" });
+  el.querySelector<HTMLButtonElement>("[data-create-guild]")?.addEventListener("click", () => {
+    const name = el.querySelector<HTMLInputElement>("#guild-name")?.value || "Trench Compact";
+    void handlers.act({ type: "createGuild", guildName: name });
+  });
+  el.querySelector<HTMLButtonElement>("[data-join-guild]")?.addEventListener("click", () => {
+    const guildId = el.querySelector<HTMLInputElement>("#guild-join-id")?.value ?? "";
+    void handlers.act({ type: "joinGuild", guildId });
+  });
+  el.querySelector<HTMLButtonElement>("[data-leave-guild]")?.addEventListener("click", () => handlers.act({ type: "leaveGuild" }));
+  el.querySelector<HTMLButtonElement>("[data-invite]")?.addEventListener("click", () => {
+    const inviteeId = el.querySelector<HTMLInputElement>("#guild-invitee")?.value ?? "";
+    void handlers.act({ type: "inviteGuild", inviteeId });
+  });
+  el.querySelector<HTMLButtonElement>("[data-chat]")?.addEventListener("click", () => {
+    const message = el.querySelector<HTMLInputElement>("#guild-chat-input")?.value ?? "";
+    void handlers.act({ type: "guildChat", message });
+  });
+  el.querySelector<HTMLButtonElement>("[data-deploy]")?.addEventListener("click", () => {
+    const anchorId = snapshot.overview.find((entry) => entry.kind === "guild_anchor")?.id;
+    void handlers.act({ type: "deployOutpost", anchorId, landmarkId: anchorId });
+  });
+  el.querySelector<HTMLButtonElement>("[data-outpost-repair]")?.addEventListener("click", () => handlers.act({ type: "outpostRepair" }));
+  el.querySelector<HTMLButtonElement>("[data-outpost-rearm]")?.addEventListener("click", () => handlers.act({ type: "outpostRearm" }));
+  el.querySelector<HTMLButtonElement>("[data-attack-outpost]")?.addEventListener("click", () => {
+    const outpost = (snapshot.outposts ?? []).find((entry) => entry.zoneId === snapshot.zoneId);
+    if (!outpost) return;
+    void handlers.act({ type: "lockTarget", targetId: outpost.id }).then(() => handlers.act({ type: "fire", volley: "heavy" }));
+  });
   const nearest = snapshot.nearby?.[0];
   el.querySelector<HTMLButtonElement>("[data-lock]")!.onclick = () => {
     if (nearest) void handlers.act({ type: "lockTarget", targetId: nearest.id });

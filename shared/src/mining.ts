@@ -12,13 +12,13 @@ export function emptyMining(now: number): MiningState {
   };
 }
 
-export function miningRate(state: PlayerState): number {
+export function miningRate(state: PlayerState, harvestBonus = 1): number {
   const husbandry = currentLevel(state.skills, "hatchery_management");
   const drones = currentLevel(state.skills, "drone_operation");
-  return Math.round(BASE_MINING_RATE * (1 + husbandry * 0.08 + drones * 0.05) * 100) / 100;
+  return Math.round(BASE_MINING_RATE * (1 + husbandry * 0.08 + drones * 0.05) * harvestBonus * 100) / 100;
 }
 
-export function applyMining(state: PlayerState, now: number): PlayerState {
+export function applyMining(state: PlayerState, now: number, harvestBonus = 1): PlayerState {
   const mining = { ...state.mining };
   if (!mining.active) {
     mining.lastTickAt = now;
@@ -28,7 +28,7 @@ export function applyMining(state: PlayerState, now: number): PlayerState {
   if (elapsedSec <= 0) return state;
   const capacity = cargoCapacity(state);
   const room = Math.max(0, capacity - state.coralOre);
-  const gained = Math.min(room, miningRate(state) * elapsedSec);
+  const gained = Math.min(room, miningRate(state, harvestBonus) * elapsedSec);
   const coralOre = Math.round((state.coralOre + gained) * 1000) / 1000;
   mining.harvestedTotal = Math.round((mining.harvestedTotal + gained) * 1000) / 1000;
   mining.lastTickAt = now;
