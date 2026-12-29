@@ -216,6 +216,7 @@ export class WorldEnvironment {
   }
 
   setQuality(level: QualityLevel): void {
+    if (this.quality === level && this.floor) return;
     this.quality = level;
     this.preset = QUALITY_PRESETS[level];
     this.rebuild();
@@ -237,6 +238,7 @@ export class WorldEnvironment {
     this.discovered = entries.filter((entry) => entry.source === "anomaly");
     this.rebuildAnomalies();
     for (const entry of entries) {
+      if (entry.kind === "carrier" || entry.kind === "hunter" || entry.kind === "loot_wreck") continue;
       const color =
         entry.source === "anomaly" ? 0xffc46a : entry.kind === "current_jump" ? 0x7af6ff : entry.kind === "buoy_station" ? 0xffe08a : 0x9af0c8;
       const marker = new THREE.Mesh(
