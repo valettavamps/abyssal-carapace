@@ -1,0 +1,27 @@
+{
+  "name": "abyssal-carapace",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Abyssal Carapace — Gate 1 browser 3D underwater carrier (AC-1 + AC-2)",
+  "workspaces": [
+    "shared",
+    "client",
+    "worker"
+  ],
+  "scripts": {
+    "generate:models": "node scripts/generate-glb-assets.mjs",
+    "typecheck": "npm run typecheck -w shared && npm run typecheck -w worker && npm run typecheck -w client",
+    "test": "npm run test -w shared && npm run test -w worker",
+    "test:unit": "npm run test -w shared",
+    "test:integration": "npm run test -w worker",
+    "build": "npm run build -w client && npm run build -w worker",
+    "build:client": "npm run build -w client",
+    "build:worker": "npm run build -w worker",
+    "dev:worker": "npm run dev -w worker",
+    "dev:client": "npm run dev -w client",
+    "preview:client": "npm run preview -w client"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

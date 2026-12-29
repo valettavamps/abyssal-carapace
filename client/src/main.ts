@@ -1,0 +1,138 @@
+import "./style.css";
+import { fetchState, getOrCreatePlayerId, sendAction } from "./api.js";
+import { UnderwaterScene } from "./scene.js";
+import { renderHud, renderLeft, renderRight } from "./ui.js";
+import type { GameAction, PlayerSnapshot } from "@abyssal/shared";
+
+const canvas = document.querySelector<HTMLCanvasElement>("#viewport")!;
+const hud = document.querySelector<HTMLElement>("#hud-stats")!;
+const left = document.querySelector<HTMLElement>("#left-panel")!;
+const right = document.querySelector<HTMLElement>("#right-panel")!;
+const status = document.querySelector<HTMLElement>("#status-bar")!;
+
+const consoleErrors: string[] = [];
+const origError = console.error.bind(console);
+console.error = (...args: unknown[]) => {
+  consoleErrors.push(args.map(String).join(" "));
+  origError(...args);
+};
+window.addEventListener("error", (e) => consoleErrors.push(e.message));
+window.addEventListener("unhandledrejection", (e) => consoleErrors.push(String(e.reason)));
+
+const playerId = getOrCreatePlayerId();
+const scene = new UnderwaterScene(canvas);
+const selected = { a: "", b: "" };
+let snapshot: PlayerSnapshot | null = null;
+let lastError = "";
+
+async function refresh(): Promise<void> {
+  snapshot = await fetchState(playerId);
+  scene.applySnapshot(snapshot);
+}
+
+async function act(action: GameAction): Promise<void> {
+  try {
+    snapshot = await sendAction(playerId, action);
+    scene.applySnapshot(snapshot);
+    lastError = "";
+    paint();
+  } catch (err) {
+    lastError = err instanceof Error ? err.message : String(err);
+    status.innerHTML = `<span class="error">${lastError}</span>`;
+  }
+}
+
+function paint(): void {
+  renderHud(hud, snapshot, scene.fps);
+  renderLeft(left, snapshot, { act });
+  renderRight(right, snapshot, { act }, selected);
+  if (snapshot) {
+    status.textContent = lastError
+      ? lastError
+      : `Guest ${playerId} · ore ${snapshot.coralOre.toFixed(1)} · pilots ${snapshot.hatchery.pilots.length}/12 · models ${scene.loadedModels.size}/7`;
+  }
+}
+
+async function boot(): Promise<void> {
+  status.textContent = "Loading Sunlit Shallows and .glb roster…";
+  await scene.loadModels();
+  await refresh();
+  paint();
+  status.textContent = `Sunlit Shallows online · ${scene.loadedModels.size} .glb models loaded`;
+
+  let lastHud = 0;
+  const loop = (now: number) => {
+    scene.update();
+    if (now - lastHud > 250) {
+      renderHud(hud, snapshot, scene.fps);
+      lastHud = now;
+    }
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+
+  setInterval(() => {
+    refresh()
+      .then(() => {
+        paint();
+        renderHud(hud, snapshot, scene.fps);
+        if (snapshot) {
+          status.textContent = lastError
+            ? lastError
+            : `Guest ${playerId} · ore ${snapshot.coralOre.toFixed(1)} · pilots ${snapshot.hatchery.pilots.length}/12 · models ${scene.loadedModels.size}/7`;
+          const cargo = document.querySelector("#hud-cargo");
+          if (cargo) cargo.textContent = `${snapshot.derived.cargoUsed.toFixed(1)} / ${snapshot.derived.cargoCapacity}`;
+        }
+      })
+      .catch((err) => {
+        lastError = err instanceof Error ? err.message : String(err);
+      });
+  }, 2000);
+
+  setInterval(() => {
+    if (!snapshot) return;
+    const pos = scene.carrierPosition();
+    sendAction(playerId, { type: "setPosition", position: pos }).catch(() => undefined);
+  }, 2000);
+}
+
+boot().catch((err) => {
+  lastError = err instanceof Error ? err.message : String(err);
+  status.innerHTML = `<span class="error">${lastError}</span>`;
+  console.error(err);
+});
+
+declare global {
+  interface Window {
+    __ABYSSAL__: {
+      playerId: string;
+      getSnapshot: () => PlayerSnapshot | null;
+      getFps: () => number;
+      getRenderStats: () => { ms: number; updateMs: number; calls: number; triangles: number };
+      getLoadedModels: () => string[];
+      getConsoleErrors: () => string[];
+      getWebglErrors: () => string[];
+      act: (action: GameAction) => Promise<void>;
+      repaint: () => void;
+    };
+  }
+}
+
+window.__ABYSSAL__ = {
+  playerId,
+  getSnapshot: () => snapshot,
+      getFps: () => scene.fps,
+      getRenderStats: () => ({
+        ms: scene.lastRenderMs,
+        updateMs: scene.lastUpdateMs,
+        calls: scene.drawCalls,
+        triangles: scene.triangles,
+      }),
+
+  getLoadedModels: () => [...scene.loadedModels],
+  getConsoleErrors: () => consoleErrors,
+  getWebglErrors: () => scene.webglErrors,
+      act,
+      repaint: () => paint(),
+
+    };

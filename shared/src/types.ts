@@ -1,0 +1,168 @@
+export const SPECIES = ["snail", "hermit_crab", "nautilus", "scallop_clam"] as const;
+export type Species = (typeof SPECIES)[number];
+
+export const TRAIT_KEYS = ["harvest", "carapace", "pulse"] as const;
+export type TraitKey = (typeof TRAIT_KEYS)[number];
+
+export type Traits = Record<TraitKey, number>;
+
+export const SKILL_TREES = [
+  "weapons",
+  "carapace_shield_armor",
+  "drone_handling_guard",
+  "scanning_ewar",
+  "husbandry",
+  "hauling_cargo",
+] as const;
+export type SkillTreeId = (typeof SKILL_TREES)[number];
+
+export const DRONE_ROLES = ["miner", "missile", "ewar", "scanner", "guard"] as const;
+export type DroneRole = (typeof DRONE_ROLES)[number];
+
+export const BAY_FITTINGS = ["empty", "drone", "cargo_pod"] as const;
+export type BayFitting = (typeof BAY_FITTINGS)[number];
+
+export type DroneStatus = "docked" | "launching" | "patrol" | "orbit" | "mining" | "recalling";
+
+export interface Pilot {
+  id: string;
+  name: string;
+  species: Species;
+  traits: Traits;
+  generation: number;
+  parentIds: [string, string] | null;
+}
+
+export interface SunkenManual {
+  id: string;
+  treeId: SkillTreeId;
+  name: string;
+  source: "purchase" | "salvage" | "starter";
+  injected: boolean;
+}
+
+export interface SkillQueueEntry {
+  skillId: string;
+  treeId: SkillTreeId;
+  targetLevel: number;
+  startedAt: number | null;
+  durationMs: number;
+}
+
+export interface SkillProgress {
+  skillId: string;
+  treeId: SkillTreeId;
+  targetLevel: number;
+  startedAt: number;
+  completesAt: number;
+  elapsedMs: number;
+  remainingMs: number;
+  progress: number;
+}
+
+export interface SkillState {
+  manuals: SunkenManual[];
+  injectedTrees: SkillTreeId[];
+  levels: Record<string, number>;
+  queue: SkillQueueEntry[];
+}
+
+export interface BaySlot {
+  index: number;
+  fitting: BayFitting;
+}
+
+export interface DroneState {
+  role: DroneRole;
+  status: DroneStatus;
+  assignedPilotId: string | null;
+}
+
+export interface MiningState {
+  active: boolean;
+  nodeId: string;
+  lastTickAt: number;
+  harvestedTotal: number;
+}
+
+export interface HatcheryState {
+  pilots: Pilot[];
+  nextPilotSeq: number;
+}
+
+export interface PlayerState {
+  playerId: string;
+  createdAt: number;
+  updatedAt: number;
+  credits: number;
+  coralOre: number;
+  starterClaimed: boolean;
+  hatchery: HatcheryState;
+  skills: SkillState;
+  bays: BaySlot[];
+  drones: Record<DroneRole, DroneState>;
+  mining: MiningState;
+  position: { x: number; y: number; z: number };
+}
+
+export interface DerivedStats {
+  cargoCapacity: number;
+  cargoUsed: number;
+  cargoFree: number;
+  loadRatio: number;
+  speed: number;
+  droneBayCount: number;
+  cargoPodCount: number;
+  miningRate: number;
+}
+
+export interface PlayerSnapshot extends PlayerState {
+  serverNow: number;
+  derived: DerivedStats;
+  training: SkillProgress | null;
+}
+
+export interface BreedOdds {
+  species: Record<Species, number>;
+  traits: Record<
+    TraitKey,
+    {
+      parentA: number;
+      parentB: number;
+      mutation: number;
+      expected: number;
+    }
+  >;
+}
+
+export type ActionType =
+  | "claimStarter"
+  | "buyManual"
+  | "injectManual"
+  | "queueSkill"
+  | "cancelQueue"
+  | "breed"
+  | "fitBay"
+  | "launchDrone"
+  | "recallDrone"
+  | "assignMiner"
+  | "stopMining"
+  | "sellOre"
+  | "setPosition";
+
+export interface GameAction {
+  type: ActionType;
+  treeId?: SkillTreeId;
+  manualId?: string;
+  skillId?: string;
+  targetLevel?: number;
+  queueIndex?: number;
+  parentA?: string;
+  parentB?: string;
+  bayIndex?: number;
+  fitting?: BayFitting;
+  role?: DroneRole;
+  amount?: number;
+  position?: { x: number; y: number; z: number };
+  seed?: number;
+}
