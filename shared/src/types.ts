@@ -1,10 +1,50 @@
 export const SPECIES = ["snail", "hermit_crab", "nautilus", "scallop_clam"] as const;
 export type Species = (typeof SPECIES)[number];
 
-export const TRAIT_KEYS = ["harvest", "carapace", "pulse"] as const;
+export const TRAIT_KEYS = [
+  "harvest",
+  "haul",
+  "tinker",
+  "carapace",
+  "pulse",
+  "reflex",
+  "focus",
+  "sonar",
+  "nerve",
+  "temper",
+] as const;
 export type TraitKey = (typeof TRAIT_KEYS)[number];
 
 export type Traits = Record<TraitKey, number>;
+
+export interface GeneCopy {
+  value: number;
+  recessive: boolean;
+}
+
+export interface TraitGenome {
+  copies: [GeneCopy, GeneCopy];
+}
+
+export interface PilotMutation {
+  kind: "minor";
+  trait: TraitKey;
+  bonus: 1;
+}
+
+export interface CosmeticMutation {
+  kind: "cosmetic";
+  glowColor: string;
+  patternId: string;
+}
+
+export interface PilotGenome {
+  version: number;
+  traits: Record<TraitKey, TraitGenome>;
+  signatureId: string;
+  mutation: PilotMutation | null;
+  cosmetic: CosmeticMutation | null;
+}
 
 export const SKILL_TREES = [
   "weapons",
@@ -29,6 +69,7 @@ export interface Pilot {
   name: string;
   species: Species;
   traits: Traits;
+  genome: PilotGenome;
   generation: number;
   parentIds: [string, string] | null;
 }
@@ -89,6 +130,7 @@ export interface MiningState {
 export interface HatcheryState {
   pilots: Pilot[];
   nextPilotSeq: number;
+  breedingDepthVersion?: number;
 }
 
 export interface PlayerState {
@@ -153,17 +195,24 @@ export interface PlayerSnapshot extends PlayerState {
   outposts: import("./outpost.js").OutpostStation[];
   vulnerability: import("./outpost.js").VulnerabilityWindow;
   harvestBonus: number;
+  pilotEffects: import("./pilot-effects.js").PilotEffects;
 }
 
 export interface BreedOdds {
   species: Record<Species, number>;
+  signature: Record<Species, { id: string; name: string; chance: number }>;
+  mutationChance: number;
+  cosmeticMutationChance: number;
+  minorMutationChance: number;
+  childSignature: { id: string; name: string } | null;
   traits: Record<
     TraitKey,
     {
-      parentA: number;
-      parentB: number;
-      mutation: number;
+      min: number;
+      max: number;
       expected: number;
+      hiddenGeneChance: number;
+      mutation: number;
     }
   >;
 }

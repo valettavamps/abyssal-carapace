@@ -1,4 +1,4 @@
-import type { GameAction, PlayerSnapshot } from "@abyssal/shared";
+import type { BreedOdds, GameAction, PlayerSnapshot } from "@abyssal/shared";
 
 const STORAGE_KEY = "coratide-player-id";
 
@@ -28,6 +28,14 @@ async function parse(res: Response): Promise<PlayerSnapshot> {
 export async function fetchState(playerId: string): Promise<PlayerSnapshot> {
   const res = await fetch(`/api/player/${playerId}/state`);
   return parse(res);
+}
+
+export async function fetchBreedOdds(playerId: string, parentA: string, parentB: string): Promise<BreedOdds> {
+  const params = new URLSearchParams({ parentA, parentB });
+  const res = await fetch(`/api/player/${playerId}/breed-odds?${params.toString()}`);
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+  return body as BreedOdds;
 }
 
 export async function sendAction(playerId: string, action: GameAction): Promise<PlayerSnapshot> {

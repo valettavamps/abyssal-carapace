@@ -2,6 +2,7 @@ import { BASE_MINING_RATE, CORAL_NODE_ID } from "./constants.js";
 import { cargoCapacity } from "./bays.js";
 import { toGameplayStats, type GameplayStatView } from "./gameplay.js";
 import { currentLevel } from "./skills.js";
+import { pilotEffectsFromView } from "./pilot-effects.js";
 import type { MiningState, PlayerState } from "./types.js";
 
 export function emptyMining(now: number): MiningState {
@@ -16,7 +17,8 @@ export function emptyMining(now: number): MiningState {
 export function miningRate(stats: GameplayStatView, harvestBonus = 1): number {
   const husbandry = currentLevel(stats.skills, "hatchery_management");
   const drones = currentLevel(stats.skills, "drone_operation");
-  return Math.round(BASE_MINING_RATE * (1 + husbandry * 0.08 + drones * 0.05) * harvestBonus * 100) / 100;
+  const harvestTrait = pilotEffectsFromView(stats).miningMul;
+  return Math.round(BASE_MINING_RATE * (1 + husbandry * 0.08 + drones * 0.05) * harvestBonus * harvestTrait * 100) / 100;
 }
 
 export function miningRateOf(player: PlayerState, harvestBonus = 1): number {

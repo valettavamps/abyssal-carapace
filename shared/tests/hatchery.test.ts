@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   HATCHERY_CAPACITY,
+  TRAIT_KEYS,
   breedOffspring,
   previewBreedOdds,
   starterHatchery,
+  validateFreeBreedingCap,
 } from "../src/index.js";
 
 describe("12-pilot hatchery and 2-parent breeding", () => {
@@ -14,17 +16,22 @@ describe("12-pilot hatchery and 2-parent breeding", () => {
     const species = new Set(hatchery.pilots.map((p) => p.species));
     expect(species.size).toBe(4);
     for (const pilot of hatchery.pilots) {
-      expect(pilot.traits.harvest).toBeGreaterThanOrEqual(1);
-      expect(pilot.traits.carapace).toBeGreaterThanOrEqual(1);
-      expect(pilot.traits.pulse).toBeGreaterThanOrEqual(1);
+      for (const key of TRAIT_KEYS) {
+        expect(pilot.traits[key]).toBeGreaterThanOrEqual(1);
+        expect(pilot.traits[key]).toBeLessThanOrEqual(10);
+        expect(pilot.genome.traits[key].copies).toHaveLength(2);
+      }
+      expect(validateFreeBreedingCap(pilot).ok).toBe(true);
     }
   });
 
   it("previews 2-parent inheritance odds", () => {
     const hatchery = starterHatchery();
     const odds = previewBreedOdds(hatchery.pilots[0]!, hatchery.pilots[2]!);
-    expect(odds.traits.harvest.parentA).toBeCloseTo(0.45);
-    expect(odds.traits.harvest.mutation).toBeCloseTo(0.1);
+    expect(odds.mutationChance).toBeCloseTo(0.08);
+    expect(odds.traits.harvest.min).toBeGreaterThanOrEqual(1);
+    expect(odds.traits.harvest.max).toBeLessThanOrEqual(10);
+    expect(odds.traits.harvest.hiddenGeneChance).toBeGreaterThanOrEqual(0);
     const speciesSum = Object.values(odds.species).reduce((a, b) => a + b, 0);
     expect(speciesSum).toBeCloseTo(1);
   });
@@ -37,17 +44,11 @@ describe("12-pilot hatchery and 2-parent breeding", () => {
     expect(next.pilots).toHaveLength(hatchery.pilots.length + 1);
     expect(offspring.parentIds).toEqual([a.id, b.id]);
     expect(offspring.generation).toBe(2);
-    for (const key of ["harvest", "carapace", "pulse"] as const) {
-      const value = offspring.traits[key];
-      const allowed = new Set([
-        a.traits[key],
-        b.traits[key],
-        a.traits[key] - 1,
-        a.traits[key] + 1,
-        b.traits[key] - 1,
-        b.traits[key] + 1,
-      ]);
-      expect(allowed.has(value)).toBe(true);
+    expect(offspring.genome.signatureId).toBe(a.genome.signatureId);
+    for (const key of TRAIT_KEYS) {
+      expect(offspring.traits[key]).toBeGreaterThanOrEqual(1);
+      expect(offspring.traits[key]).toBeLessThanOrEqual(10);
+      expect(offspring.genome.traits[key].copies).toHaveLength(2);
     }
   });
 

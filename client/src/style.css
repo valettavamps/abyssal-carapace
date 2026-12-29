@@ -93,6 +93,9 @@ button.amber { border-color: rgba(240,164,58,0.5); }
 .progress > span { display: block; height: 100%; background: linear-gradient(90deg, var(--jade), var(--cyan)); }
 .pill { display: inline-block; padding: 1px 6px; border-radius: 99px; border: 1px solid var(--line); font-size: 11px; }
 .traits { display: flex; gap: 6px; font-size: 11px; color: var(--muted); }
+.trait-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; font-size: 11px; color: var(--muted); margin: 4px 0; }
+.trait-grid b { color: var(--text); }
+#right-panel { width: 360px; }
 .error { color: #ff8b7a; }
 .combat-log { max-height: 180px; overflow: auto; }
 .guild-chat { max-height: 90px; overflow: auto; }

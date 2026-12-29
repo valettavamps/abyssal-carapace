@@ -13,6 +13,7 @@ import {
 } from "./constants.js";
 import { currentLevel, isTreeInjected } from "./skills.js";
 import { toGameplayStats, type GameplayStatView } from "./gameplay.js";
+import { pilotEffectsFromView } from "./pilot-effects.js";
 import type { BayFitting, BaySlot, DerivedStats, PlayerState } from "./types.js";
 
 export function defaultBays(): BaySlot[] {
@@ -46,7 +47,8 @@ export function cargoCapacity(stats: GameplayStatView): number {
     BASE_CARGO_CAPACITY +
     hauling * CARGO_PER_HAULING_LEVEL +
     podsSkill * CARGO_PER_POD_FITTING_LEVEL +
-    cargoPodCount([...stats.bays]) * CARGO_POD_CAPACITY
+    cargoPodCount([...stats.bays]) * CARGO_POD_CAPACITY +
+    pilotEffectsFromView(stats).cargoBonus
   );
 }
 

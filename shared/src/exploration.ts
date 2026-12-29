@@ -95,9 +95,12 @@ export function overviewWithDiscoveries(
   ];
 }
 
-export function sweepAnomalies(zoneId: string, scannerLaunched: boolean): string[] {
+export function sweepAnomalies(zoneId: string, scannerLaunched: boolean, scanRange = 999): string[] {
   if (!scannerLaunched) throw new Error("Launch the Recon Scanner before sweeping");
-  return anomaliesForZone(zoneId).map((anomaly) => anomaly.id);
+  const origin = { x: 0, y: 0, z: 0 };
+  return anomaliesForZone(zoneId)
+    .filter((anomaly) => Math.hypot(anomaly.position.x - origin.x, anomaly.position.z - origin.z) <= scanRange + 8)
+    .map((anomaly) => anomaly.id);
 }
 
 function landmarkEntry(landmark: LandmarkDef): OverviewEntry {

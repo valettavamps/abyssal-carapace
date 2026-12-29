@@ -22,7 +22,8 @@
     "preview:client": "npm run preview -w client",
     "fixture:ac4-combat": "node scripts/fixture-ac4-combat.mjs",
     "fixture:ac5-guild-outpost": "node scripts/fixture-ac5-guild-outpost.mjs",
-    "fixture:ac6-zero-p2w": "node scripts/fixture-ac6-zero-p2w.mjs"
+    "fixture:ac6-zero-p2w": "node scripts/fixture-ac6-zero-p2w.mjs",
+    "fixture:breeding-depth": "node scripts/fixture-breeding-depth.mjs"
   },
   "engines": {
     "node": ">=20"

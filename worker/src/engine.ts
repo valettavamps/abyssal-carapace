@@ -12,6 +12,8 @@ import {
   runAc4Fixture,
   runAc5Fixture,
   runAc6Fixture,
+  previewBreedOdds,
+  runBreedingDepthFixture,
   injectWorldClock,
   resolveWorldNow,
   vulnerabilityWindow,
@@ -79,6 +81,14 @@ export class PlayerCarrierEngine {
     return snapshotPlayer(next.player, now, next.world);
   }
 
+  async breedOdds(playerId: string, parentA: string, parentB: string) {
+    const player = await this.loadOrCreate(playerId);
+    const a = player.hatchery.pilots.find((pilot) => pilot.id === parentA);
+    const b = player.hatchery.pilots.find((pilot) => pilot.id === parentB);
+    if (!a || !b) throw new Error("Parent pilot not found");
+    return previewBreedOdds(a, b);
+  }
+
   async defaultOverview(playerId: string) {
     const snap = await this.snapshot(playerId);
     const player = await this.loadOrCreate(playerId);
@@ -136,6 +146,10 @@ export class WorldEngine {
 
   fixtureAc6() {
     return runAc6Fixture();
+  }
+
+  fixtureBreedingDepth() {
+    return runBreedingDepthFixture();
   }
 
   async setClock(desiredNow: number | null) {

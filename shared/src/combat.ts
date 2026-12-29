@@ -1,5 +1,6 @@
 import { currentLevel } from "./skills.js";
 import { toGameplayStats, type GameplayStatView } from "./gameplay.js";
+import { nerveDamageMul, pilotEffectsFromView, temperAccuracyMul, temperDamageMul } from "./pilot-effects.js";
 import { DRONE_ROLES, type BaySlot, type DroneRole, type PlayerState } from "./types.js";
 import { HOME_ZONE_ID, TICK_MS, distance, zoneById, type Vec3 } from "./world.js";
 import { homeRespawnPoint } from "./home.js";
@@ -74,6 +75,13 @@ export interface Combatant {
   defeatedAt: number | null;
   lootPreview: LootItem[];
   seenAt: number;
+  damageMul: number;
+  accuracyMul: number;
+  dodge: number;
+  lockRange: number;
+  nerve: number;
+  temper: number;
+  droneSpeedMul: number;
 }
 
 export interface LootWreck {
@@ -223,6 +231,13 @@ export function ensureNpc(world: CombatWorld, zoneId: string): CombatWorld {
         defeatedAt: null,
         lootPreview: [],
         seenAt: 0,
+        damageMul: 1,
+        accuracyMul: 1,
+        dodge: 0,
+        lockRange: WEAPON_RANGE,
+        nerve: 5,
+        temper: 5,
+        droneSpeedMul: 1,
       },
     },
   };
@@ -251,6 +266,8 @@ export function upsertPlayerCombatant(world: CombatWorld, player: PlayerState, n
     };
   }
   const restored = Boolean(existing && !existing.cracked && !combat.cracked && existing.hull <= 1 && combat.hull > 1);
+  const effects = pilotEffectsFromView(toGameplayStats(player));
+  const guardMax = Math.round(GUARD_MAX_HP * effects.guardHpMul);
   const next: Combatant = {
     id: player.playerId,
     kind: "player",
@@ -263,9 +280,9 @@ export function upsertPlayerCombatant(world: CombatWorld, player: PlayerState, n
     guardHp: !guardLaunched
       ? 0
       : restored || !existing || !existing.guardDeployed
-        ? GUARD_MAX_HP
+        ? guardMax
         : existing.guardHp,
-    guardMaxHp: GUARD_MAX_HP,
+    guardMaxHp: guardMax,
     guardUp: guardLaunched && (restored || !existing || !existing.guardDeployed ? true : existing.guardHp > 0),
     guardDeployed: guardLaunched,
     lockTargetId: combat.lockTargetId,
@@ -275,6 +292,13 @@ export function upsertPlayerCombatant(world: CombatWorld, player: PlayerState, n
     defeatedAt: combat.cracked ? (existing?.defeatedAt ?? null) : null,
     lootPreview: combat.cracked ? (existing?.lootPreview ?? []) : snapshotLoot(player),
     seenAt: now || existing?.seenAt || 0,
+    damageMul: effects.damageMul * temperDamageMul(effects.temper),
+    accuracyMul: effects.accuracyMul * temperAccuracyMul(effects.temper),
+    dodge: effects.dodge,
+    lockRange: WEAPON_RANGE * effects.lockRangeMul,
+    nerve: effects.nerve,
+    temper: effects.temper,
+    droneSpeedMul: effects.droneSpeedMul,
   };
   return { ...world, combatants: { ...world.combatants, [player.playerId]: next } };
 }
@@ -302,7 +326,7 @@ export function applyCombatCommand(
     if (target.kind === "outpost" && !pvpAllowed(nextPlayer.zoneId)) {
       throw new Error("Outposts can only be attacked in Lowsec or Nullsec");
     }
-    if (distance(nextPlayer.position, target.position) > WEAPON_RANGE) {
+    if (distance(nextPlayer.position, target.position) > WEAPON_RANGE * pilotEffectsFromView(toGameplayStats(nextPlayer)).lockRangeMul) {
       throw new Error("Target is out of range");
     }
     combat.lockTargetId = targetId;
@@ -326,7 +350,7 @@ export function applyCombatCommand(
       nextPlayer = { ...nextPlayer, combat };
       return { world: nextWorld, player: nextPlayer };
     }
-    if (target.zoneId !== nextPlayer.zoneId || distance(nextPlayer.position, target.position) > WEAPON_RANGE) {
+    if (target.zoneId !== nextPlayer.zoneId || distance(nextPlayer.position, target.position) > WEAPON_RANGE * pilotEffectsFromView(toGameplayStats(nextPlayer)).lockRangeMul) {
       throw new Error("Target is out of range");
     }
     if (target.kind === "player" && !pvpAllowed(nextPlayer.zoneId)) {
@@ -357,7 +381,7 @@ export function applyCombatCommand(
     if (!wreck) throw new Error("Unknown or forged wreck id");
     if (wreck.lootedBy) throw new Error("Wreck already looted");
     if (wreck.zoneId !== nextPlayer.zoneId) throw new Error("Wreck is not in this zone");
-    if (distance(nextPlayer.position, wreck.position) > WEAPON_RANGE) throw new Error("Wreck is out of range");
+    if (distance(nextPlayer.position, wreck.position) > WEAPON_RANGE * pilotEffectsFromView(toGameplayStats(nextPlayer)).lockRangeMul) throw new Error("Wreck is out of range");
     const cargo = wreck.items.find((item) => item.kind === "cargo" && item.id === "coral-ore");
     nextPlayer = {
       ...nextPlayer,
@@ -416,9 +440,12 @@ function resolveVolley(world: CombatWorld, attackerId: string, volley: "standard
       combatants: { ...world.combatants, [attackerId]: { ...attacker, firing: false, lockTargetId: null } },
     };
   }
-  if (attacker.zoneId !== target.zoneId || distance(attacker.position, target.position) > WEAPON_RANGE) return world;
+  const lockRange = attacker.lockRange ?? WEAPON_RANGE;
+  if (attacker.zoneId !== target.zoneId || distance(attacker.position, target.position) > lockRange) return world;
 
-  const raw = volley === "heavy" ? HEAVY_VOLLEY : STANDARD_VOLLEY + (attacker.kind === "player" ? 8 : 0);
+  const nerveMul = nerveDamageMul(attacker.nerve ?? 5, attacker.hull, attacker.maxHull);
+  const rawBase = volley === "heavy" ? HEAVY_VOLLEY : STANDARD_VOLLEY + (attacker.kind === "player" ? 8 : 0);
+  const raw = Math.round(rawBase * (attacker.damageMul ?? 1) * (attacker.accuracyMul ?? 1) * nerveMul * (1 - (target.dodge ?? 0)) * 1000) / 1000;
   let next = pushLog(world, now, {
     kind: "fire",
     attackerId,

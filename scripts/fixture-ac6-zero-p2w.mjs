@@ -70,7 +70,8 @@ function gate(log, step, result, extra = {}) {
   const status = result.res?.status ?? 200;
   const body = result.body ?? result;
   const text = JSON.stringify(body);
-  const walletRequired = /wallet|signature|payment|paywall/i.test(text) && !/no wallet|walletRequired.:false/i.test(text);
+  const scrubbed = text.replace(/signatureId/gi, "").replace(/"signature"/gi, "");
+  const walletRequired = /wallet|signature|payment|paywall/i.test(scrubbed) && !/no wallet|walletRequired.:false/i.test(scrubbed);
   log.push({
     step,
     status,

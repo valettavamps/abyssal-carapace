@@ -1,4 +1,4 @@
-import { DRONE_ROLES, type BaySlot, type DroneRole, type DroneStatus, type PlayerState, type SkillState } from "./types.js";
+import { DRONE_ROLES, type BaySlot, type DroneRole, type DroneStatus, type HatcheryState, type PlayerState, type SkillState } from "./types.js";
 
 /**
  * Branded gameplay-only view. Cosmetic skins, glow, and wallet fields are
@@ -10,10 +10,11 @@ export interface GameplayStatView {
   bays: readonly BaySlot[];
   coralOre: number;
   droneStatuses: Readonly<Record<DroneRole, DroneStatus>>;
+  hatchery: HatcheryState;
 }
 
 export function toGameplayStats(
-  player: Pick<PlayerState, "skills" | "bays" | "coralOre" | "drones">,
+  player: Pick<PlayerState, "skills" | "bays" | "coralOre" | "drones"> & { hatchery?: HatcheryState },
 ): GameplayStatView {
   const droneStatuses = {} as Record<DroneRole, DroneStatus>;
   for (const role of DRONE_ROLES) {
@@ -25,6 +26,7 @@ export function toGameplayStats(
     bays: player.bays,
     coralOre: player.coralOre,
     droneStatuses,
+    hatchery: player.hatchery ?? { pilots: [], nextPilotSeq: 1 },
   };
 }
 

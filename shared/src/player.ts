@@ -15,7 +15,9 @@ import {
   STARTING_ORE,
   TREE_LABELS,
 } from "./constants.js";
+import { migrateHatchery } from "./genome.js";
 import { breedOffspring, starterHatchery } from "./hatchery.js";
+import { pilotEffectsFor } from "./pilot-effects.js";
 import { applyMining, emptyMining, miningRate, startMining, stopMining } from "./mining.js";
 import { randomSeed } from "./rng.js";
 import {
@@ -160,6 +162,7 @@ export function normalizePlayer(state: PlayerState, now: number): PlayerState {
     lastFastTravelHome: state.lastFastTravelHome ?? null,
     combat: state.combat ?? defaultCombatState(state),
     cosmetics: normalizeCosmetics(state.cosmetics),
+    hatchery: migrateHatchery(state.hatchery ?? base.hatchery),
   };
 }
 
@@ -168,6 +171,7 @@ export function tickPlayer(state: PlayerState, now: number, world: WorldSocialSt
   world: WorldSocialState;
 } {
   let next = normalizePlayer(state, now);
+  const previousUpdatedAt = next.updatedAt;
   let socialPreview = normalizeWorld(world);
   next = applyMining(next, now, harvestBonusFor(next, socialPreview));
   const drones = { ...next.drones };
@@ -190,12 +194,25 @@ export function tickPlayer(state: PlayerState, now: number, world: WorldSocialSt
   social = applyOutpostDamage(social, now);
   next = applyPendingDefeat(next, social, now);
   next = syncPlayerFromCombatant(next, social);
+  next = applyPilotRepair(next, now, previousUpdatedAt);
   social = mergeCombat(social, upsertPlayerCombatant(social, next, now));
   social = { ...social, ...upsertOutpostCombatants({ ...social, outposts: social.outposts }, now) };
   if (next.docked && next.dockedAt?.startsWith("outpost-") && !social.outposts.some((entry) => entry.id === next.dockedAt)) {
     next = { ...next, docked: false, dockedAt: null };
   }
   return { player: next, world: social };
+}
+
+function applyPilotRepair(player: PlayerState, now: number, previousUpdatedAt: number): PlayerState {
+  const combat = player.combat;
+  if (!combat || combat.cracked || combat.awaitingChoice) return player;
+  if (combat.hull >= combat.maxHull && combat.shield >= combat.maxShield) return player;
+  const elapsedSec = Math.max(0, (now - (previousUpdatedAt || now)) / 1000);
+  if (elapsedSec <= 0) return player;
+  const rate = pilotEffectsFor(player).repairHpPerSec;
+  const hull = Math.min(combat.maxHull, Math.round((combat.hull + rate * elapsedSec) * 1000) / 1000);
+  const shield = Math.min(combat.maxShield, Math.round((combat.shield + rate * elapsedSec * 0.5) * 1000) / 1000);
+  return { ...player, combat: { ...combat, hull, shield } };
 }
 
 function mergeCombat(world: WorldSocialState, combat: WorldSocialState | import("./combat.js").CombatWorld): WorldSocialState {
@@ -276,6 +293,7 @@ export function snapshotPlayer(
     outposts: social.outposts ?? [],
     vulnerability: vulnerabilityWindow(now),
     harvestBonus,
+    pilotEffects: pilotEffectsFor(player),
     overview: [
       ...overviewWithDiscoveries(player.zoneId, player.discoveredAnomalyIds, bookmarks),
       ...(social.outposts ?? [])
@@ -509,7 +527,7 @@ export function applyWorldAction(
     }
     case "sweep": {
       const launched = next.drones.scanner.status !== "docked";
-      const revealed = sweepAnomalies(next.zoneId, launched);
+      const revealed = sweepAnomalies(next.zoneId, launched, pilotEffectsFor(next).scanRange);
       const discovered = Array.from(new Set([...next.discoveredAnomalyIds, ...revealed]));
       let granted = { ...next, discoveredAnomalyIds: discovered };
       for (const anomalyId of revealed) {
