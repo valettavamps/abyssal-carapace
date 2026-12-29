@@ -10,6 +10,10 @@ import {
   zoneMap,
   runAc3Fixture,
   runAc4Fixture,
+  runAc5Fixture,
+  injectWorldClock,
+  resolveWorldNow,
+  vulnerabilityWindow,
   type GameAction,
   type PlayerSnapshot,
   type PlayerState,
@@ -44,9 +48,9 @@ export class PlayerCarrierEngine {
   }
 
   async snapshot(playerId: string): Promise<PlayerSnapshot> {
-    const now = this.now();
     const loaded = await this.loadOrCreate(playerId);
     const world = await this.loadWorld();
+    const now = resolveWorldNow(world, this.now());
     const ticked = tickPlayer(loaded, now, world);
     await this.storage.put(STATE_KEY, ticked.player);
     await this.worldStorage.put(WORLD_KEY, ticked.world);
@@ -54,9 +58,9 @@ export class PlayerCarrierEngine {
   }
 
   async act(playerId: string, action: GameAction): Promise<PlayerSnapshot> {
-    const now = this.now();
     const loaded = await this.loadOrCreate(playerId);
     const world = await this.loadWorld();
+    const now = resolveWorldNow(world, this.now());
     const packet = validateClientPacket(loaded, action, now);
     if (!packet.ok) {
       const err = new Error(packet.reason) as Error & { code?: string };
@@ -96,8 +100,9 @@ export class WorldEngine {
 
   async snapshot() {
     const world = await this.load();
+    const now = resolveWorldNow(world, this.now());
     return {
-      serverNow: this.now(),
+      serverNow: now,
       map: zoneMap(),
       guilds: world.guilds,
       guildBookmarks: world.guildBookmarks,
@@ -105,6 +110,9 @@ export class WorldEngine {
       combatLog: world.combatLog,
       wrecks: world.wrecks,
       combatants: world.combatants,
+      outposts: world.outposts,
+      vulnerability: vulnerabilityWindow(now),
+      clock: world.clock,
     };
   }
 
@@ -114,6 +122,19 @@ export class WorldEngine {
 
   fixtureAc4() {
     return runAc4Fixture(this.now());
+  }
+
+  fixtureAc5() {
+    return runAc5Fixture();
+  }
+
+  async setClock(desiredNow: number | null) {
+    const wall = this.now();
+    const loaded = await this.load();
+    const world = injectWorldClock(loaded, desiredNow, wall);
+    const resolved = desiredNow == null ? wall : desiredNow;
+    await this.save({ ...world, lastCombatTickAt: resolved });
+    return this.snapshot();
   }
 }
 

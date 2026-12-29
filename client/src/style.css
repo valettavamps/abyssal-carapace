@@ -95,6 +95,8 @@ button.amber { border-color: rgba(240,164,58,0.5); }
 .traits { display: flex; gap: 6px; font-size: 11px; color: var(--muted); }
 .error { color: #ff8b7a; }
 .combat-log { max-height: 180px; overflow: auto; }
+.guild-chat { max-height: 90px; overflow: auto; }
+#guild-panel input, #outpost-panel input { flex: 1; min-width: 0; background: #08202a; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
 .combat-row[data-kind="guard_absorb"] span:first-child,
 .combat-row[data-kind="shield_gate"] span:first-child { color: var(--cyan); }
 .combat-row[data-kind="defeat"] span:first-child { color: #ff8b7a; }

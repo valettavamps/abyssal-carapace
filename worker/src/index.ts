@@ -42,6 +42,18 @@ export default {
       return withCors(await world().fetch(new Request(dest.toString(), request)));
     }
 
+    if (url.pathname === "/api/fixtures/ac5-guild-outpost") {
+      const dest = new URL(request.url);
+      dest.pathname = "/fixture-ac5";
+      return withCors(await world().fetch(new Request(dest.toString(), request)));
+    }
+
+    if (url.pathname === "/api/fixtures/clock") {
+      const dest = new URL(request.url);
+      dest.pathname = "/clock";
+      return withCors(await world().fetch(new Request(dest.toString(), request)));
+    }
+
     const overviewMatch = url.pathname.match(/^\/api\/player\/([^/]+)\/overview$/);
     if (overviewMatch) {
       const playerId = decodeURIComponent(overviewMatch[1] ?? "");

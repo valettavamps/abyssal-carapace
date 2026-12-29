@@ -148,6 +148,10 @@ export interface PlayerSnapshot extends PlayerState {
   combatLog: import("./combat.js").CombatLogEntry[];
   nearby: import("./combat.js").Combatant[];
   wrecks: import("./combat.js").LootWreck[];
+  guild: import("./guild.js").Guild | null;
+  outposts: import("./outpost.js").OutpostStation[];
+  vulnerability: import("./outpost.js").VulnerabilityWindow;
+  harvestBonus: number;
 }
 
 export interface BreedOdds {
@@ -186,6 +190,12 @@ export type ActionType =
   | "saveBookmark"
   | "createGuild"
   | "joinGuild"
+  | "inviteGuild"
+  | "leaveGuild"
+  | "guildChat"
+  | "deployOutpost"
+  | "outpostRepair"
+  | "outpostRearm"
   | "aggress"
   | "fastTravelHome"
   | "dock"
@@ -224,6 +234,9 @@ export interface GameAction {
   anomalyId?: string;
   guildId?: string;
   guildName?: string;
+  inviteeId?: string;
+  message?: string;
+  anchorId?: string;
   ticks?: number;
   landmarkId?: string;
   seq?: number;

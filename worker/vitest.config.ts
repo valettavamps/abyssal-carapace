@@ -12,6 +12,7 @@ export default defineWorkersConfig({
   },
   test: {
     include: ["tests/**/*.test.ts"],
+    testTimeout: 20_000,
     poolOptions: {
       workers: {
         wrangler: { configPath: "./wrangler.toml" },

@@ -81,6 +81,10 @@ function paintKey(next: PlayerSnapshot | null): string {
     next.combat?.awaitingChoice ?? false,
     next.nearby?.map((entry) => entry.id).join(",") ?? "",
     next.wrecks?.map((wreck) => wreck.id).join(",") ?? "",
+    next.guild?.memberIds.join(",") ?? "",
+    next.guild?.chat.length ?? 0,
+    next.outposts?.map((outpost) => `${outpost.id}:${outpost.hull}`).join(",") ?? "",
+    next.vulnerability?.open ?? false,
   ].join("|");
 }
 
@@ -275,7 +279,7 @@ window.__ABYSSAL__ = {
       getQuality: () => scene.getQuality(),
       getDetectedQuality: () => scene.getDetectedQuality(),
       frameShot: (shot) => {
-        document.body.classList.toggle("capture-clean", shot !== "ui" && shot !== "map" && shot !== "overview" && shot !== "anomaly" && shot !== "combat" && shot !== "guard" && shot !== "wreck" && shot !== "nest");
+        document.body.classList.toggle("capture-clean", shot !== "ui" && shot !== "map" && shot !== "overview" && shot !== "anomaly" && shot !== "combat" && shot !== "guard" && shot !== "wreck" && shot !== "nest" && shot !== "guild" && shot !== "outpost");
         document.body.classList.toggle("capture-map", shot === "map");
         scene.frameShot(shot);
       },

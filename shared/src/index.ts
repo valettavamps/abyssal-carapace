@@ -18,3 +18,6 @@ export * from "./fixture.js";
 export * from "./combat.js";
 export * from "./validate.js";
 export * from "./fixture-ac4.js";
+export * from "./vulnerability.js";
+export * from "./outpost.js";
+export * from "./fixture-ac5.js";

@@ -381,6 +381,7 @@ export class UnderwaterScene {
       this.scene.fog = new THREE.FogExp2(fog.color, this.quality === "low" ? fog.density * 0.7 : fog.density);
     }
     this.worldEnv.setOverviewMarkers(snapshot.overview ?? []);
+    this.worldEnv.setOutposts(snapshot.outposts ?? []);
     const serverDriven = snapshot.nav?.mode && snapshot.nav.mode !== "idle";
     if (serverDriven || !this.destination) {
       this.carrier.position.set(snapshot.position.x, Math.max(snapshot.position.y, 2.4), snapshot.position.z);
@@ -1211,6 +1212,10 @@ export class UnderwaterScene {
       const buoy = zone.buoyStation?.position ?? { x: 18, y: 4, z: 22 };
       this.camera.position.set(buoy.x + 12.4, 4.1, buoy.z + 17.2);
       this.controls.target.set(buoy.x, 4.4, buoy.z);
+    } else if (shot === "outpost" || shot === "guild") {
+      const anchor = zone.guildAnchor?.position ?? this.carrier.position;
+      this.camera.position.set(anchor.x + 11.2, anchor.y + 4.6, anchor.z + 13.4);
+      this.controls.target.set(anchor.x, anchor.y + 0.4, anchor.z);
     } else if (shot === "runway") {
       this.camera.position.set(7.5, 5.2, 2);
       this.controls.target.set(0, 3.2, -20);

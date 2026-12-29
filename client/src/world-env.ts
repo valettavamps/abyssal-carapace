@@ -20,6 +20,7 @@ import {
   landmarksForZone,
   zoneById,
   type OverviewEntry,
+  type OutpostStation,
   type QualityLevel,
   type QualityPreset,
   type ZoneDef,
@@ -111,6 +112,8 @@ export class WorldEnvironment {
   private landmarks = new THREE.Group();
   private markers = new THREE.Group();
   private anomalies = new THREE.Group();
+  private outposts = new THREE.Group();
+  private outpostKey = "";
   private runwayLamps: THREE.InstancedMesh | null = null;
   private runwayColor = new THREE.Color(0x3ad4e6);
   private currentMeshes: THREE.Mesh[] = [];
@@ -128,7 +131,7 @@ export class WorldEnvironment {
 
   constructor(private readonly scene: THREE.Scene) {
     this.scene.add(this.root);
-    this.root.add(this.scatter, this.landmarks, this.markers, this.anomalies);
+    this.root.add(this.scatter, this.landmarks, this.markers, this.anomalies, this.outposts);
   }
 
   async load(): Promise<void> {
@@ -226,7 +229,19 @@ export class WorldEnvironment {
     if (this.zoneId === zoneId && this.floor) return;
     this.zoneId = zoneId;
     this.markerKey = "";
+    this.outpostKey = "";
     this.rebuild();
+  }
+
+  setOutposts(stations: OutpostStation[]): void {
+    const local = stations.filter((station) => station.zoneId === this.zoneId);
+    const key = local.map((station) => `${station.id}:${Math.round(station.hull)}`).join("|");
+    if (key === this.outpostKey) return;
+    this.outpostKey = key;
+    this.outposts.clear();
+    for (const station of local) {
+      this.outposts.add(buildOutpostMesh(station, this.quality));
+    }
   }
 
   setOverviewMarkers(entries: OverviewEntry[]): void {
@@ -301,6 +316,7 @@ export class WorldEnvironment {
     const zone = zoneById(this.zoneId);
     this.clearGroup(this.scatter);
     this.clearGroup(this.landmarks);
+    this.outpostKey = "";
     this.runwayLamps = null;
     this.currentMeshes = [];
     if (this.floor) {
@@ -1168,6 +1184,44 @@ export function seafloorHeight(zone: ZoneDef, x: number, z: number): number {
     y -= edge * 3.4;
   }
   return y;
+}
+
+function buildOutpostMesh(station: OutpostStation, quality: QualityLevel): THREE.Group {
+  const group = new THREE.Group();
+  group.position.set(station.position.x, station.position.y, station.position.z);
+  group.userData.landmarkId = station.id;
+  const plateMat = new THREE.MeshLambertMaterial({ color: 0x6d5a48 });
+  const metalMat = new THREE.MeshLambertMaterial({ color: 0x3d4a50, emissive: 0x12343c, emissiveIntensity: 0.22 });
+  const lightMat = new THREE.MeshBasicMaterial({ color: 0x7af0ff });
+  const segs = quality === "low" ? 6 : 10;
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.6, 0.55, segs), plateMat);
+  pad.position.y = -2.3;
+  group.add(pad);
+  const hull = new THREE.Mesh(new THREE.SphereGeometry(1.85, segs, Math.max(5, segs - 2)), plateMat);
+  hull.scale.set(1.15, 0.72, 1.35);
+  hull.position.y = -0.4;
+  group.add(hull);
+  const plate = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.7, 0.28, segs), metalMat);
+  plate.position.y = 0.55;
+  group.add(plate);
+  for (let i = 0; i < 4; i++) {
+    const angle = (i / 4) * Math.PI * 2;
+    const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 3.4, 5), metalMat);
+    chain.position.set(Math.cos(angle) * 2.3, -0.7, Math.sin(angle) * 2.3);
+    chain.rotation.z = Math.cos(angle) * 0.35;
+    chain.rotation.x = Math.sin(angle) * 0.35;
+    group.add(chain);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 5), lightMat);
+    lamp.position.set(Math.cos(angle) * 1.7, 0.85, Math.sin(angle) * 1.7);
+    group.add(lamp);
+  }
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 2.4, 6), metalMat);
+  mast.position.y = 1.7;
+  group.add(mast);
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.22, 6, 5), lightMat);
+  beacon.position.y = 2.95;
+  group.add(beacon);
+  return group;
 }
 
 function slope(zone: ZoneDef, x: number, z: number): number {
