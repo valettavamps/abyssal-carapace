@@ -102,6 +102,7 @@ import {
   hatchBackupShell,
   nearbyCombatants,
   repairCrackedShell,
+  restorePlayerCombatant,
   settleDefeats,
   syncPlayerFromCombatant,
   tickCombatWorld,
@@ -284,6 +285,14 @@ export function snapshotPlayer(
       security: zone.security,
       shoreDistance: zone.shoreDistance,
       depth: zone.depth,
+      beach: zone.beach
+        ? {
+            id: zone.beach.id,
+            name: zone.beach.name,
+            lightColor: zone.beach.lightColor,
+            runwayColor: zone.beach.runwayColor,
+          }
+        : null,
     },
     guildBookmarks,
     combatLog: social.combatLog ?? [],
@@ -604,12 +613,12 @@ export function applyWorldAction(
     }
     case "outpostRepair": {
       next = repairAtOutpost(social, next, now);
-      social = mergeCombat(social, upsertPlayerCombatant(social, next, now));
+      social = mergeCombat(social, restorePlayerCombatant(social, next, now));
       return { player: next, world: social };
     }
     case "outpostRearm": {
       next = rearmAtOutpost(social, next, now);
-      social = mergeCombat(social, upsertPlayerCombatant(social, next, now));
+      social = mergeCombat(social, restorePlayerCombatant(social, next, now));
       return { player: next, world: social };
     }
     case "aggress": {

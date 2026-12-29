@@ -766,15 +766,21 @@ export class WorldEnvironment {
     lane.position.set(beach.runwayStart.x, 0, (beach.runwayStart.z + beach.dock.z) / 2);
     this.landmarks.add(lane);
 
-    this.runwayColor = new THREE.Color(beach.lightColor);
+    this.runwayColor = new THREE.Color(beach.runwayColor);
     const steps = this.quality === "low" ? 5 : 10;
     const lantern = makeLantern(this.quality === "low");
     const lampMesh = new THREE.InstancedMesh(
       lantern.glow,
-      new THREE.MeshBasicMaterial({ color: 0x8fd4d0 }),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
       steps * 2,
     );
-    lampMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(steps * 2 * 3), 3);
+    const lampColors = new Float32Array(steps * 2 * 3);
+    for (let i = 0; i < steps * 2; i++) {
+      lampColors[i * 3] = this.runwayColor.r;
+      lampColors[i * 3 + 1] = this.runwayColor.g;
+      lampColors[i * 3 + 2] = this.runwayColor.b;
+    }
+    lampMesh.instanceColor = new THREE.InstancedBufferAttribute(lampColors, 3);
     const housing = new THREE.InstancedMesh(
       lantern.housing,
       this.quality === "low"

@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -110,8 +110,15 @@ try {
   const duplicate = await act(mate, { type: "deployOutpost", anchorId: "anchor-trench" });
   const forged = await act(rival, { type: "deployOutpost", anchorId: "??forged" });
 
+  const beforeDamage = (await api(`/api/player/${mate}/state`)).body;
+  await must(rival, { type: "launchDrone", role: "missile" });
+  await must(rival, { type: "lockTarget", targetId: mate });
+  await must(rival, { type: "fire", volley: "standard" });
+  await must(rival, { type: "stopFire" });
+  const afterDamage = (await api(`/api/player/${mate}/state`)).body;
   const docked = await act(mate, { type: "dock" });
   const repaired = await act(mate, { type: "outpostRepair" });
+  const afterRepair = (await api(`/api/player/${mate}/state`)).body;
   const rearmed = await act(mate, { type: "outpostRearm" });
   const rivalDock = await act(rival, { type: "dock" });
 
@@ -132,8 +139,10 @@ try {
   const destroyed = (await api("/api/world/state")).body;
   await setClock(null);
 
+  const sha = execSync("git rev-parse HEAD", { cwd: root }).toString().trim();
   const proof = {
     fixtureId: "fixture:ac5-guild-outpost",
+    sha,
     players: { founder, mate, rival },
     inProcess,
     threeClient: {
@@ -153,9 +162,20 @@ try {
       refusedForged: { rejected: forged.res.status === 400, reason: forged.body.error ?? forged.body.reason },
       dockRepair: {
         memberDocked: docked.body.docked === true,
-        repaired: repaired.res.ok,
+        repaired:
+          repaired.res.ok &&
+          afterRepair.combat?.hull === afterRepair.combat?.maxHull &&
+          afterRepair.combat?.shield === afterRepair.combat?.maxShield,
         rearmed: rearmed.res.ok,
-        hull: repaired.body.combat?.hull,
+        hullBeforeDamage: beforeDamage.combat?.hull ?? null,
+        shieldBeforeDamage: beforeDamage.combat?.shield ?? null,
+        hullAfterDamage: afterDamage.combat?.hull ?? null,
+        shieldAfterDamage: afterDamage.combat?.shield ?? null,
+        hullAfterRepair: afterRepair.combat?.hull ?? null,
+        shieldAfterRepair: afterRepair.combat?.shield ?? null,
+        maxHull: afterRepair.combat?.maxHull ?? null,
+        maxShield: afterRepair.combat?.maxShield ?? null,
+        hull: afterRepair.combat?.hull ?? repaired.body.combat?.hull,
       },
       refusedNonMemberDock: { rejected: rivalDock.res.status === 400, reason: rivalDock.body.error },
       outsideWindow: {
@@ -176,7 +196,14 @@ try {
     guildRoster: proof.threeClient.guild.roster.length >= 2,
     deployDarkWater: proof.threeClient.deploy?.anchorId === "anchor-trench" && proof.threeClient.deploy?.zoneId === "abyss-trench",
     refusedOutsideDarkWater: proof.threeClient.refusedOutsideDarkWater.rejected,
-    dockRepair: proof.threeClient.dockRepair.memberDocked && proof.threeClient.dockRepair.repaired && proof.threeClient.dockRepair.rearmed,
+    dockRepair:
+      proof.threeClient.dockRepair.memberDocked &&
+      proof.threeClient.dockRepair.repaired &&
+      proof.threeClient.dockRepair.rearmed &&
+      (proof.threeClient.dockRepair.hullAfterDamage < proof.threeClient.dockRepair.hullBeforeDamage ||
+        proof.threeClient.dockRepair.shieldAfterDamage < proof.threeClient.dockRepair.shieldBeforeDamage) &&
+      proof.threeClient.dockRepair.hullAfterRepair === proof.threeClient.dockRepair.maxHull &&
+      proof.threeClient.dockRepair.shieldAfterRepair === proof.threeClient.dockRepair.maxShield,
     refusedNonMemberDock: proof.threeClient.refusedNonMemberDock.rejected,
     zeroDamageOutsideWindow: proof.threeClient.outsideWindow.damage === 0,
     destroyInsideWindow: proof.threeClient.insideWindow.destroyed && proof.threeClient.insideWindow.anchorCleared,

@@ -186,6 +186,7 @@ export interface PlayerSnapshot extends PlayerState {
     security: string;
     shoreDistance: number;
     depth: number;
+    beach: { id: string; name: string; lightColor: string; runwayColor: string } | null;
   };
   guildBookmarks: import("./exploration.js").Bookmark[];
   combatLog: import("./combat.js").CombatLogEntry[];

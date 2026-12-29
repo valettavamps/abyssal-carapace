@@ -23,8 +23,14 @@ export interface Ac5FixtureResult {
     memberDocked: boolean;
     repaired: boolean;
     rearmed: boolean;
+    hullBeforeDamage: number;
+    shieldBeforeDamage: number;
     hullAfterDamage: number;
+    shieldAfterDamage: number;
     hullAfterRepair: number;
+    shieldAfterRepair: number;
+    maxHull: number;
+    maxShield: number;
     harvestBonus: number;
   };
   refusedNonMemberDock: { rejected: boolean; reason: string };
@@ -92,11 +98,22 @@ export function runAc5Fixture(now0 = AC5_OUTSIDE_WINDOW): Ac5FixtureResult {
   });
 
   ({ player: founder, world } = act(founder, world, { type: "launchDrone", role: "missile" }, now));
+  ({ player: founder, world } = tickPlayer(founder, now, world));
+  const hullBeforeDamage = founder.combat.hull;
+  const shieldBeforeDamage = founder.combat.shield;
+  ({ player: rival, world } = act(rival, world, { type: "launchDrone", role: "missile" }, now));
+  ({ player: rival, world } = act(rival, world, { type: "lockTarget", targetId: founder.playerId }, now));
+  ({ player: rival, world } = act(rival, world, { type: "fire", volley: "standard" }, now));
+  ({ player: rival, world } = act(rival, world, { type: "stopFire" }, now));
+  ({ player: founder, world } = tickPlayer(founder, now, world));
   const hullAfterDamage = founder.combat.hull;
+  const shieldAfterDamage = founder.combat.shield;
   ({ player: founder, world } = act(founder, world, { type: "dock" }, now));
   const memberDocked = founder.docked && founder.dockedAt === deployed.id;
   ({ player: founder, world } = act(founder, world, { type: "outpostRepair" }, now));
+  ({ player: founder, world } = tickPlayer(founder, now, world));
   const hullAfterRepair = founder.combat.hull;
+  const shieldAfterRepair = founder.combat.shield;
   ({ player: founder, world } = act(founder, world, { type: "outpostRearm" }, now));
   const rearmed = founder.drones.missile.status === "docked" && founder.combat.shield === founder.combat.maxShield;
   const harvestBonus = snapshotPlayer(founder, now, world).harvestBonus;
@@ -165,10 +182,19 @@ export function runAc5Fixture(now0 = AC5_OUTSIDE_WINDOW): Ac5FixtureResult {
     refusedForgedAnchor,
     dockRepair: {
       memberDocked,
-      repaired: hullAfterRepair >= hullAfterDamage && hullAfterRepair === founder.combat.maxHull,
+      repaired:
+        (hullAfterDamage < hullBeforeDamage || shieldAfterDamage < shieldBeforeDamage) &&
+        hullAfterRepair === founder.combat.maxHull &&
+        shieldAfterRepair === founder.combat.maxShield,
       rearmed,
+      hullBeforeDamage,
+      shieldBeforeDamage,
       hullAfterDamage,
+      shieldAfterDamage,
       hullAfterRepair,
+      shieldAfterRepair,
+      maxHull: founder.combat.maxHull,
+      maxShield: founder.combat.maxShield,
       harvestBonus,
     },
     refusedNonMemberDock,
@@ -197,6 +223,18 @@ export function assertAc5Fixture(result: Ac5FixtureResult): void {
   if (!result.refusedOutsideDarkWater.rejected) throw new Error("deploy outside Dark Water was not refused");
   if (!result.dockRepair.memberDocked || !result.dockRepair.repaired || !result.dockRepair.rearmed) {
     throw new Error("guild dock repair/re-arm failed");
+  }
+  if (
+    result.dockRepair.hullAfterDamage >= result.dockRepair.hullBeforeDamage &&
+    result.dockRepair.shieldAfterDamage >= result.dockRepair.shieldBeforeDamage
+  ) {
+    throw new Error("docked member was not damaged before repair");
+  }
+  if (
+    result.dockRepair.hullAfterRepair !== result.dockRepair.maxHull ||
+    result.dockRepair.shieldAfterRepair !== result.dockRepair.maxShield
+  ) {
+    throw new Error("outpost repair did not restore hull and shield");
   }
   if (!result.refusedNonMemberDock.rejected) throw new Error("non-member dock was not refused");
   if (result.outsideWindow.damage !== 0) throw new Error("attacks outside the window must deal 0 damage");
