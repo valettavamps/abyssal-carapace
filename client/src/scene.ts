@@ -1280,8 +1280,11 @@ export class UnderwaterScene {
       this.camera.position.set(anchor.x + 11.2, anchor.y + 4.6, anchor.z + 13.4);
       this.controls.target.set(anchor.x, anchor.y + 0.4, anchor.z);
     } else if (shot === "runway") {
-      this.camera.position.set(7.5, 5.2, 2);
-      this.controls.target.set(0, 3.2, -20);
+      const beach = zone.beach;
+      const start = beach?.runwayStart ?? { x: 0, y: 3.2, z: -8 };
+      const dock = beach?.dock ?? { x: 0, y: 1.4, z: -24 };
+      this.camera.position.set(start.x + 7.5, 5.2, start.z + 10);
+      this.controls.target.set(dock.x, 3.2, (start.z + dock.z) / 2);
     } else if (shot === "overview" || shot === "anomaly") {
       this.camera.position.set(8.5, 5.4, 14);
       this.controls.target.set(0, 2.2, -6);

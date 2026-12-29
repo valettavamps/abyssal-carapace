@@ -97,10 +97,22 @@ describe("AC-5 Worker + Durable Object guild outposts", () => {
     expect(deployed.body.outposts[0].anchorId).toBe("anchor-trench");
     const outpostId = deployed.body.outposts[0].id as string;
 
+    const beforeDamage = (await api(`/api/player/${mate}/state`)).body as PlayerSnapshot;
+    await must(rival, { type: "launchDrone", role: "missile" });
+    await must(rival, { type: "lockTarget", targetId: mate });
+    await must(rival, { type: "fire", volley: "standard" });
+    await must(rival, { type: "stopFire" });
+    const afterDamage = (await api(`/api/player/${mate}/state`)).body as PlayerSnapshot;
+    expect(afterDamage.combat.shield).toBeLessThan(beforeDamage.combat.shield);
+    expect(afterDamage.combat.cracked).toBe(false);
+
     const docked = await act(mate, { type: "dock" });
     expect(docked.body.docked).toBe(true);
     const repaired = await act(mate, { type: "outpostRepair" });
     expect(repaired.res.ok).toBe(true);
+    const afterRepair = (await api(`/api/player/${mate}/state`)).body as PlayerSnapshot;
+    expect(afterRepair.combat.hull).toBe(afterRepair.combat.maxHull);
+    expect(afterRepair.combat.shield).toBe(afterRepair.combat.maxShield);
     const rearmed = await act(mate, { type: "outpostRearm" });
     expect(rearmed.res.ok).toBe(true);
 

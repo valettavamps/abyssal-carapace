@@ -303,6 +303,27 @@ export function upsertPlayerCombatant(world: CombatWorld, player: PlayerState, n
   return { ...world, combatants: { ...world.combatants, [player.playerId]: next } };
 }
 
+export function restorePlayerCombatant(world: CombatWorld, player: PlayerState, now = 0): CombatWorld {
+  const combat = player.combat ?? defaultCombatState(player);
+  const synced = upsertPlayerCombatant(world, player, now);
+  const current = synced.combatants[player.playerId];
+  if (!current) return synced;
+  return {
+    ...synced,
+    combatants: {
+      ...synced.combatants,
+      [player.playerId]: {
+        ...current,
+        hull: combat.hull,
+        maxHull: combat.maxHull,
+        shield: combat.shield,
+        maxShield: combat.maxShield,
+        cracked: combat.cracked,
+      },
+    },
+  };
+}
+
 export function applyCombatCommand(
   world: CombatWorld,
   player: PlayerState,

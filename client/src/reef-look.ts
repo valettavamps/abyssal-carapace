@@ -270,8 +270,8 @@ export function makeLantern(low = false): { housing: THREE.BufferGeometry; glow:
   foot.scale(1.45, 0.42, 1.25);
   foot.translate(0, -0.84, 0);
   const housing = mergeGeometries(low ? [cup, lip, stem, foot] : [cup, lip, stem, branchA, branchB, foot], false)!;
-  const glow = new THREE.SphereGeometry(0.07, low ? 5 : 7, low ? 4 : 5);
-  glow.translate(0, 0.18, 0);
+  const glow = new THREE.SphereGeometry(low ? 0.16 : 0.18, low ? 5 : 7, low ? 4 : 5);
+  glow.translate(0, 0.34, 0);
   return { housing, glow };
 }
 

@@ -21,6 +21,7 @@ export interface BeachDef {
   id: string;
   name: string;
   lightColor: string;
+  runwayColor: string;
   nesting: boolean;
   beach: Vec3;
   dock: Vec3;
@@ -90,6 +91,7 @@ export const ZONES: ZoneDef[] = [
       id: HOME_BEACH_ID,
       name: "Nesting Beach",
       lightColor: "#3ad4e6",
+      runwayColor: "#3ad4e6",
       nesting: true,
       beach: { x: 0, y: 1.8, z: -34 },
       dock: { x: 0, y: 1.4, z: -24 },
@@ -118,6 +120,7 @@ export const ZONES: ZoneDef[] = [
       id: "garden-strand",
       name: "Garden Strand",
       lightColor: "#f0a43a",
+      runwayColor: "#f0a43a",
       nesting: false,
       beach: { x: -6, y: 1.7, z: -32 },
       dock: { x: -6, y: 1.3, z: -22 },
@@ -140,6 +143,7 @@ export const ZONES: ZoneDef[] = [
       id: "channel-spit",
       name: "Channel Spit",
       lightColor: "#7dffb3",
+      runwayColor: "#7dffb3",
       nesting: false,
       beach: { x: 8, y: 1.6, z: -30 },
       dock: { x: 8, y: 1.3, z: -21 },
@@ -443,7 +447,12 @@ export function zoneMap() {
       shoreDistance: zone.shoreDistance,
       depth: zone.depth,
       beach: zone.beach
-        ? { id: zone.beach.id, name: zone.beach.name, lightColor: zone.beach.lightColor }
+        ? {
+            id: zone.beach.id,
+            name: zone.beach.name,
+            lightColor: zone.beach.lightColor,
+            runwayColor: zone.beach.runwayColor,
+          }
         : null,
       buoyStation: zone.buoyStation ?? null,
       guildAnchor: zone.guildAnchor ?? null,

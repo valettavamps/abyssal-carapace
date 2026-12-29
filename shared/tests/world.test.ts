@@ -14,8 +14,12 @@ describe("shore-to-depth 9-zone map", () => {
     expect(securityOrderedByDepth()).toBe(true);
     expect(ZONES.filter((zone) => zone.band === "sunlit_shallows")).toHaveLength(3);
     expect(ZONES.filter((zone) => zone.guildAnchor)).toHaveLength(3);
-    expect(beaches().every((beach) => beach.lightColor.startsWith("#"))).toBe(true);
+    expect(beaches().every((beach) => beach.lightColor.startsWith("#") && beach.runwayColor.startsWith("#"))).toBe(true);
     expect(new Set(beaches().map((beach) => beach.lightColor)).size).toBe(beaches().length);
+    expect(new Set(beaches().map((beach) => beach.runwayColor)).size).toBe(beaches().length);
+    expect(zoneMap().zones.flatMap((zone) => (zone.beach ? [zone.beach.runwayColor] : []))).toEqual(
+      beaches().map((beach) => beach.runwayColor),
+    );
     expect(CURRENTS.length).toBeGreaterThanOrEqual(8);
     expect(zoneMap().tiers).toHaveLength(3);
   });

@@ -34,6 +34,11 @@ describe("AC-3 Worker + Durable Object exploration loop", () => {
 
     const map = await api("/api/world/map");
     expect(map.body.map.zones).toHaveLength(9);
+    const beaches = map.body.map.zones.flatMap((zone: { beach: { id: string; runwayColor: string } | null }) =>
+      zone.beach ? [zone.beach] : [],
+    );
+    expect(beaches.map((beach: { id: string }) => beach.id)).toEqual(["nesting-beach", "garden-strand", "channel-spit"]);
+    expect(new Set(beaches.map((beach: { runwayColor: string }) => beach.runwayColor)).size).toBe(3);
   });
 
   it("hides anomalies, reveals them after sweep, bookmarks, and slipstreams", async () => {

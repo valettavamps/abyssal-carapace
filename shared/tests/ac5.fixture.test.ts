@@ -19,6 +19,9 @@ describe("AC-5 guild outpost fixture", () => {
     expect(result.refusedOutsideDarkWater.rejected).toBe(true);
     expect(result.dockRepair.memberDocked).toBe(true);
     expect(result.dockRepair.repaired).toBe(true);
+    expect(result.dockRepair.shieldAfterDamage).toBeLessThan(result.dockRepair.shieldBeforeDamage);
+    expect(result.dockRepair.hullAfterRepair).toBe(result.dockRepair.maxHull);
+    expect(result.dockRepair.shieldAfterRepair).toBe(result.dockRepair.maxShield);
     expect(result.refusedNonMemberDock.rejected).toBe(true);
     expect(result.outsideWindow.damage).toBe(0);
     expect(result.insideWindow.destroyed).toBe(true);
@@ -55,6 +58,14 @@ describe("AC-5 guild outpost fixture", () => {
     world = deployed.world;
     const locked = applyWorldAction(rival, world, { type: "lockTarget", targetId: "outpost-anchor-trench" }, inside);
     expect(locked.player.combat.lockTargetId).toBe("outpost-anchor-trench");
+  });
+
+  it("restores a damaged docked guild member on the next snapshot after outpost repair", () => {
+    const result = runAc5Fixture();
+    expect(result.dockRepair.shieldAfterDamage).toBeLessThan(result.dockRepair.shieldBeforeDamage);
+    expect(result.dockRepair.hullAfterRepair).toBe(result.dockRepair.maxHull);
+    expect(result.dockRepair.shieldAfterRepair).toBe(result.dockRepair.maxShield);
+    expect(result.dockRepair.repaired).toBe(true);
   });
 
   it("refuses a solo guild deploy", () => {
