@@ -426,7 +426,7 @@ export class UnderwaterScene {
       this.controls.target.lerp(this.followTarget, 0.08);
     }
     this.controls.update();
-    if (this.camera.position.y > WATER_SURFACE_Y - 0.45) {
+    if (!this.captureLock && this.camera.position.y > WATER_SURFACE_Y - 0.45) {
       this.camera.position.y = WATER_SURFACE_Y - 0.45;
     }
     const renderStart = performance.now();
@@ -878,7 +878,7 @@ export class UnderwaterScene {
     }
     this.snow.position.y = (t * 0.12) % 2.4;
     this.snow.rotation.y = t * 0.015;
-    this.worldEnv.update(t);
+    this.worldEnv.update(t, this.camera);
     this.current.rotation.z = Math.sin(t * 0.2) * 0.04;
     (this.current.material as THREE.MeshLambertMaterial).emissiveIntensity = 0.85 + Math.sin(t * 1.8) * 0.18;
     this.rays.forEach((ray) => {
@@ -907,9 +907,9 @@ export class UnderwaterScene {
   }
 
   private buildLights(): THREE.DirectionalLight {
-    this.scene.add(new THREE.HemisphereLight(0x4a8aa0, 0x1a1610, 0.62));
-    const key = new THREE.DirectionalLight(0xcfefff, 1.28);
-    key.position.set(-8, 22, 10);
+    this.scene.add(new THREE.HemisphereLight(0x9adceb, 0x4a3824, 1.05));
+    const key = new THREE.DirectionalLight(0xe7f7ff, 1.55);
+    key.position.set(-10, 26, 12);
     key.castShadow = false;
     key.shadow.mapSize.set(1024, 1024);
     key.shadow.bias = -0.0006;
@@ -922,8 +922,8 @@ export class UnderwaterScene {
     key.shadow.camera.top = 22;
     key.shadow.camera.bottom = -22;
     this.scene.add(key);
-    const rim = new THREE.DirectionalLight(0x3ad4e6, 0.72);
-    rim.position.set(12, 5, -10);
+    const rim = new THREE.DirectionalLight(0x4ae0f0, 0.88);
+    rim.position.set(14, 8, -12);
     this.scene.add(rim);
     const amber = new THREE.PointLight(0xffb15a, 1.8, 18, 2);
     amber.position.set(0.4, 3.6, 8.2);
@@ -1098,18 +1098,18 @@ export class UnderwaterScene {
       drone.trail.visible = !hideActors;
     }
     this.bubbles.visible = !hideActors && this.preset.bubbleParticles > 0 && this.quality !== "low";
-    this.camera.fov = shot === "home-reef" ? 58 : 50;
+    this.camera.fov = shot === "home-reef" ? 54 : 50;
     this.camera.updateProjectionMatrix();
     if (shot === "home-reef") {
-      this.camera.position.set(0.35, 3.35, 39.5);
-      this.controls.target.set(0, 6.6, -27.5);
+      this.camera.position.set(1.4, 17.4, 49.5);
+      this.controls.target.set(0, 5.2, -20.5);
     } else if (shot === "seafloor") {
-      this.camera.position.set(5.4, 3.85, 4.1);
-      this.controls.target.set(13.0, 0.7, -6.6);
+      this.camera.position.set(6.6, 4.35, 1.8);
+      this.controls.target.set(12.4, 1.15, -6.9);
     } else if (shot === "buoy") {
       const buoy = zone.buoyStation?.position ?? { x: 18, y: 4, z: 22 };
-      this.camera.position.set(buoy.x + 13.8, 1.45, buoy.z + 15.6);
-      this.controls.target.set(buoy.x, 5.35, buoy.z);
+      this.camera.position.set(buoy.x + 12.4, 4.1, buoy.z + 17.2);
+      this.controls.target.set(buoy.x, 4.4, buoy.z);
     } else if (shot === "runway") {
       this.camera.position.set(7.5, 5.2, 2);
       this.controls.target.set(0, 3.2, -20);
