@@ -277,7 +277,10 @@ async function tryDevnet() {
   const connection = new Connection(DEFAULT_DEVNET_RPC, "confirmed");
   const payer = await loadOrCreatePayer();
   const balance = await connection.getBalance(payer.publicKey, "confirmed");
-  const funding = balance > 5_000_000 ? { method: "reuse-runtime-payer", signature: null } : await fundDevnet(connection, payer.publicKey);
+  if (balance < 20_000_000) {
+    throw new Error(`Devnet fixture payer needs at least 0.02 SOL to mint, has ${balance} lamports`);
+  }
+  const funding = { method: "reuse-runtime-payer", signature: null };
   return { connection, payer, cluster: "devnet", rpcUrl: DEFAULT_DEVNET_RPC, label: "devnet", funding };
 }
 
@@ -382,11 +385,16 @@ try {
 
   const wallet = Keypair.generate();
   if (chain.cluster === "devnet") {
+    const payerBalance = await chain.connection.getBalance(chain.payer.publicKey, "confirmed");
+    const fundLamports = Math.min(8_000_000, Math.max(3_000_000, payerBalance - 2_000_000));
+    if (payerBalance < fundLamports + 1_000_000) {
+      throw new Error(`Fixture payer balance too low: ${payerBalance}`);
+    }
     const fundWallet = new Transaction().add(
       SystemProgram.transfer({
         fromPubkey: chain.payer.publicKey,
         toPubkey: wallet.publicKey,
-        lamports: 20_000_000,
+        lamports: fundLamports,
       }),
     );
     await sendAndConfirmTransaction(chain.connection, fundWallet, [chain.payer], { commitment: "confirmed" });
@@ -427,8 +435,15 @@ try {
   await api(base, `/api/player/${playerId}/state`);
   proof.walletLink = await signSiws(playerId, base, wallet);
 
-  const nfts = await api(base, `/api/player/${playerId}/nfts`);
+  let nfts = await api(base, `/api/player/${playerId}/nfts`);
+  for (let i = 0; i < 20 && (!nfts.res.ok || !(nfts.body.nfts ?? []).some((entry) => entry.royalty?.pass)); i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    nfts = await api(base, `/api/player/${playerId}/nfts`);
+  }
   if (!nfts.res.ok) throw new Error(nfts.body.error ?? "nft read failed");
+  if (!(nfts.body.nfts ?? []).some((entry) => entry.royalty?.pass)) {
+    throw new Error(`No royalty-passing cosmetic NFTs visible to the server: ${JSON.stringify(nfts.body)}`);
+  }
   proof.nft = nfts.body;
   proof.royalty = nfts.body.nfts?.[0]?.royalty ?? null;
 

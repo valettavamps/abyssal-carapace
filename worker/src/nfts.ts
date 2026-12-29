@@ -54,7 +54,7 @@ export async function readOwnedCosmeticNfts(
   const accounts = await solanaRpc<TokenAccountsResult>(rpcUrl, cluster, "getTokenAccountsByOwner", [
     owner,
     { programId: TOKEN_PROGRAM_ID },
-    { encoding: "jsonParsed" },
+    { encoding: "jsonParsed", commitment: "confirmed" },
   ]);
   const owned: OwnedCosmeticNft[] = [];
   for (const entry of accounts.value ?? []) {
@@ -66,7 +66,7 @@ export async function readOwnedCosmeticNfts(
     const pda = await metadataPda(mint);
     const account = await solanaRpc<{ value: { data: unknown } | null }>(rpcUrl, cluster, "getAccountInfo", [
       pda,
-      { encoding: "base64" },
+      { encoding: "base64", commitment: "confirmed" },
     ]);
     const bytes = decodeAccountData(account.value);
     if (!bytes) continue;
