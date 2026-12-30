@@ -30,6 +30,26 @@ function sample(overrides: Partial<Parameters<typeof encodeMetadataAccount>[0]> 
 }
 
 describe("AC-7 NFT metadata, royalty, and paint-bay verification", () => {
+  it("maps catalog cosmetics onto bay, drone, cargo, and station slots", () => {
+    const cases = [
+      { name: "Coratide Reef Jade Drone Bay", slot: "drone_bay", skinId: "reef-jade" },
+      { name: "Coratide Violet Pulse Drone", slot: "drone", skinId: "violet-pulse" },
+      { name: "Coratide Amber Hold Cargo", slot: "cargo_pod", skinId: "amber-hold" },
+      { name: "Coratide Trench Lantern Station", slot: "station", skinId: "trench-lantern" },
+    ] as const;
+    for (const entry of cases) {
+      const parsed = parseMetadataAccount(MINT, sample({ name: entry.name }));
+      const skin = mapMetadataToSkin(parsed, {
+        attributes: [
+          { trait_type: "slot", value: entry.slot },
+          { trait_type: "skinId", value: entry.skinId },
+        ],
+      });
+      expect(skin.slot).toBe(entry.slot);
+      expect(skin.skinId).toBe(entry.skinId);
+    }
+  });
+
   it("parses Metaplex metadata and maps it onto an AC-6 carapace slot", () => {
     const parsed = parseMetadataAccount(MINT, sample());
     expect(parsed.symbol).toBe("CORASKIN");
@@ -107,5 +127,33 @@ describe("AC-7 NFT metadata, royalty, and paint-bay verification", () => {
       CREATOR,
     );
     expect(bad.ok).toBe(false);
+  });
+
+  it("accepts a confirmed USDC paint-bay payment when the treasury received the quoted units", () => {
+    const quote = {
+      requestId: "req-usdc",
+      playerId: "guest",
+      mint: MINT,
+      currency: "USDC" as const,
+      amount: 10_000,
+      treasury: MINT,
+      usdcMint: CREATOR,
+      memo: paintBayMemo("req-usdc"),
+      expiresAt: Date.now() + 60_000,
+    };
+    const ok = verifyPaintBayPayment(
+      {
+        signature: "sig-usdc",
+        err: null,
+        confirmationStatus: "confirmed",
+        feePayer: CREATOR,
+        lamportsToTreasury: 0,
+        usdcToTreasury: 10_000,
+        memo: quote.memo,
+      },
+      quote,
+      CREATOR,
+    );
+    expect(ok.ok).toBe(true);
   });
 });

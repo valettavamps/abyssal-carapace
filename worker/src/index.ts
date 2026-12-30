@@ -72,7 +72,7 @@ export default {
 
     if (url.pathname === "/api/solana/config") {
       const runtimeRes = await world().fetch("https://world/ac7-config");
-      const runtime = (await runtimeRes.json()) as { rpcUrl?: string; cluster?: string; collectionMint?: string };
+      const runtime = (await runtimeRes.json()) as { rpcUrl?: string; cluster?: string; collectionMint?: string; usdcMint?: string };
       return withCors(
         json({
           cluster: runtime.cluster ?? env.SOLANA_CLUSTER ?? "devnet",
@@ -80,7 +80,7 @@ export default {
           treasury: env.PAINT_BAY_TREASURY,
           feeLamports: Number(env.PAINT_BAY_FEE_LAMPORTS ?? 1_000_000),
           feeUsdcUnits: Number(env.PAINT_BAY_FEE_USDC_UNITS ?? 10_000),
-          usdcMint: env.USDC_MINT_DEVNET,
+          usdcMint: runtime.usdcMint ?? env.USDC_MINT_DEVNET,
           collectionMint: runtime.collectionMint ?? env.CORATIDE_COLLECTION_MINT ?? null,
           custody: "none",
           walletRequired: false,

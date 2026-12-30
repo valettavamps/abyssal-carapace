@@ -16,6 +16,7 @@ import {
   createAssociatedTokenAccountInstruction,
   createInitializeMintInstruction,
   createMintToInstruction,
+  createTransferCheckedInstruction,
   getAssociatedTokenAddressSync,
   getMinimumBalanceForRentExemptMint,
   MINT_SIZE,
@@ -40,12 +41,18 @@ async function startDevnetProxy() {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     try {
-      const upstream = await fetch(DEFAULT_DEVNET_RPC, {
-        method: "POST",
-        headers: { "content-type": "application/json", "user-agent": "coratide-ac7-fixture" },
-        body: Buffer.concat(chunks),
-      });
-      const text = await upstream.text();
+      let upstream;
+      let text = "";
+      for (let attempt = 0; attempt < 6; attempt++) {
+        upstream = await fetch(DEFAULT_DEVNET_RPC, {
+          method: "POST",
+          headers: { "content-type": "application/json", "user-agent": "coratide-ac7-fixture" },
+          body: Buffer.concat(chunks),
+        });
+        text = await upstream.text();
+        if (upstream.status !== 429) break;
+        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+      }
       res.writeHead(upstream.status, { "content-type": "application/json" });
       res.end(text);
     } catch (err) {
@@ -228,10 +235,72 @@ async function airdrop(connection, pubkey, lamports) {
   return sig;
 }
 
+async function waitForBalance(connection, pubkey, minLamports, attempts = 30) {
+  for (let i = 0; i < attempts; i++) {
+    const bal = await connection.getBalance(pubkey, "confirmed");
+    if (bal >= minLamports) return bal;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return connection.getBalance(pubkey, "confirmed");
+}
+
+async function tryAlchemyAirdrop(connection, pubkey, lamports) {
+  const rpc = "https://solana-devnet.g.alchemy.com/v2/demo";
+  const res = await fetch(rpc, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "requestAirdrop", params: [pubkey.toBase58(), lamports] }),
+  });
+  const body = await res.json();
+  if (!res.ok || !body.result) {
+    throw new Error(`Alchemy demo airdrop failed: HTTP ${res.status} ${JSON.stringify(body).slice(0, 180)}`);
+  }
+  await waitForBalance(connection, pubkey, 1);
+  return { method: "alchemy-demo-airdrop", signature: body.result, rpc };
+}
+
+async function tryPowMine(pubkey) {
+  const { spawnSync } = await import("node:child_process");
+  const keypairPath = "/tmp/coratide-ac7-payer.json";
+  const mined = spawnSync(
+    "devnet-pow",
+    ["mine", "-k", keypairPath, "-u", DEFAULT_DEVNET_RPC, "--target-lamports", "200000000"],
+    { encoding: "utf8", timeout: 180_000 },
+  );
+  if (mined.status !== 0) {
+    throw new Error(`devnet-pow failed: ${(mined.stderr || mined.stdout || "").slice(0, 240)}`);
+  }
+  return { method: "devnet-pow", signature: null, detail: `mined for ${pubkey.toBase58()}` };
+}
+
 async function fundDevnet(connection, pubkey) {
+  const attempts = [];
   try {
-    return { method: "rpc-airdrop", signature: await airdrop(connection, pubkey, 1_000_000_000) };
+    return { ...(await tryAlchemyAirdrop(connection, pubkey, 20_000_000)), attempts };
+  } catch (alchemyError) {
+    attempts.push(String(alchemyError));
+  }
+  try {
+    const res = await fetch("https://faucet.foundralabs.com/api/claims", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ recipient: pubkey.toBase58() }),
+    });
+    const body = await res.json();
+    if (!res.ok || body.network !== "devnet" || !body.signature) {
+      throw new Error(`Foundra faucet failed: HTTP ${res.status} ${JSON.stringify(body).slice(0, 180)}`);
+    }
+    await waitForBalance(connection, pubkey, 1);
+    return { method: "foundra-faucet", signature: body.signature, explorer: body.explorerUrl, attempts };
+  } catch (foundraError) {
+    attempts.push(String(foundraError));
+  }
+  try {
+    return { method: "rpc-airdrop", signature: await airdrop(connection, pubkey, 20_000_000), attempts };
   } catch (rpcError) {
+    attempts.push(String(rpcError));
+  }
+  try {
     let payload = { devnet_address: pubkey.toBase58() };
     let res = await fetch("https://0tx.io/drip/v1/sol", {
       method: "POST",
@@ -250,62 +319,70 @@ async function fundDevnet(connection, pubkey) {
       body = await res.json();
     }
     if (!res.ok || body.network !== "devnet" || !body.devnet_tx) {
-      throw new Error(`Devnet funding failed: ${rpcError}; drip ${JSON.stringify(body)}`);
+      throw new Error(`0tx drip failed: ${JSON.stringify(body)}`);
     }
-    for (let i = 0; i < 30; i++) {
-      const bal = await connection.getBalance(pubkey, "confirmed");
-      if (bal > 0) return { method: "0tx-drip", signature: body.devnet_tx, explorer: body.explorer };
-      await new Promise((r) => setTimeout(r, 1000));
-    }
-    throw new Error("Devnet drip confirmed but balance stayed zero");
+    const bal = await waitForBalance(connection, pubkey, 1);
+    if (bal <= 0) throw new Error("Devnet drip confirmed but balance stayed zero");
+    return { method: "0tx-drip", signature: body.devnet_tx, explorer: body.explorer, attempts };
+  } catch (dripError) {
+    attempts.push(String(dripError));
   }
+  try {
+    return { ...(await tryPowMine(pubkey)), attempts };
+  } catch (powError) {
+    attempts.push(String(powError));
+  }
+  throw new Error(
+    `Devnet funding failed for ${pubkey.toBase58()}. Need at least 0.02 SOL. Attempts: ${attempts.join(" | ")}`,
+  );
 }
 
-async function loadOrCreatePayer() {
-  const file = "/tmp/coratide-ac7-payer.json";
+async function loadOrCreateKeypair(file) {
   try {
     const raw = JSON.parse(await (await import("node:fs/promises")).readFile(file, "utf8"));
     return Keypair.fromSecretKey(Uint8Array.from(raw));
   } catch {
-    const payer = Keypair.generate();
-    await (await import("node:fs/promises")).writeFile(file, JSON.stringify([...payer.secretKey]), { mode: 0o600 });
-    return payer;
+    const keypair = Keypair.generate();
+    await (await import("node:fs/promises")).writeFile(file, JSON.stringify([...keypair.secretKey]), { mode: 0o600 });
+    return keypair;
   }
+}
+
+async function loadOrCreatePayer() {
+  return loadOrCreateKeypair("/tmp/coratide-ac7-payer.json");
+}
+
+async function loadOrCreateWallet() {
+  return loadOrCreateKeypair("/tmp/coratide-ac7-wallet.json");
 }
 
 async function tryDevnet() {
   const connection = new Connection(DEFAULT_DEVNET_RPC, "confirmed");
   const payer = await loadOrCreatePayer();
-  const balance = await connection.getBalance(payer.publicKey, "confirmed");
-  if (balance < 20_000_000) {
-    throw new Error(`Devnet fixture payer needs at least 0.02 SOL to mint, has ${balance} lamports`);
+  let funding = { method: "reuse-runtime-payer", signature: null };
+  let balance = await connection.getBalance(payer.publicKey, "confirmed");
+  let cachedMints = false;
+  try {
+    const cached = JSON.parse(await (await import("node:fs/promises")).readFile("/tmp/coratide-ac7-mints.json", "utf8"));
+    cachedMints = Boolean(cached.collection && cached.skins?.length === 5);
+  } catch {
+    cachedMints = false;
   }
-  const funding = { method: "reuse-runtime-payer", signature: null };
+  const minLamports = cachedMints ? 20_000_000 : 90_000_000;
+  if (balance < minLamports) {
+    funding = await fundDevnet(connection, payer.publicKey);
+    balance = await waitForBalance(connection, payer.publicKey, minLamports, 20);
+  }
+  if (balance < minLamports) {
+    throw new Error(
+      `Devnet fixture payer ${payer.publicKey.toBase58()} needs at least ${minLamports / 1_000_000_000} SOL, has ${balance} lamports. Fund this public address on a free devnet faucet.`,
+    );
+  }
   return { connection, payer, cluster: "devnet", rpcUrl: DEFAULT_DEVNET_RPC, label: "devnet", funding };
 }
 
-async function tryLocalValidator() {
-  const rpcUrl = "http://127.0.0.1:8899";
-  const connection = new Connection(rpcUrl, "confirmed");
-  await connection.getVersion();
-  const payer = Keypair.generate();
-  await airdrop(connection, payer.publicKey, 5_000_000_000);
-  return { connection, payer, cluster: "local-validator", rpcUrl, label: "local validator, not devnet" };
-}
-
 async function resolveCluster() {
-  try {
-    return await tryDevnet();
-  } catch (devnetError) {
-    try {
-      const local = await tryLocalValidator();
-      return { ...local, fallbackReason: String(devnetError) };
-    } catch (localError) {
-      throw new Error(
-        `Devnet airdrop/RPC failed (${devnetError}). Local validator also unavailable (${localError}).`,
-      );
-    }
-  }
+  return tryDevnet();
 }
 
 function toBase64(bytes) {
@@ -383,47 +460,89 @@ try {
   });
   if (!runtime.res.ok) throw new Error(runtime.body.error ?? "runtime config failed");
 
-  const wallet = Keypair.generate();
-  if (chain.cluster === "devnet") {
-    const payerBalance = await chain.connection.getBalance(chain.payer.publicKey, "confirmed");
-    const fundLamports = Math.min(8_000_000, Math.max(3_000_000, payerBalance - 2_000_000));
-    if (payerBalance < fundLamports + 1_000_000) {
-      throw new Error(`Fixture payer balance too low: ${payerBalance}`);
+  const wallet = await loadOrCreateWallet();
+
+  const slotSkins = [
+    { slot: "carapace", skinId: "abyss-ember", name: "Coratide Abyss Ember", currency: "SOL" },
+    { slot: "drone_bay", skinId: "reef-jade", name: "Coratide Reef Jade Drone Bay", currency: "USDC" },
+    { slot: "drone", skinId: "violet-pulse", name: "Coratide Violet Pulse Drone", currency: "SOL" },
+    { slot: "cargo_pod", skinId: "amber-hold", name: "Coratide Amber Hold Cargo", currency: "SOL" },
+    { slot: "station", skinId: "trench-lantern", name: "Coratide Trench Lantern Station", currency: "SOL" },
+  ];
+  const mintCacheFile = "/tmp/coratide-ac7-mints.json";
+  let collectionMint;
+  const mintedSkins = [];
+  try {
+    const cached = JSON.parse(await (await import("node:fs/promises")).readFile(mintCacheFile, "utf8"));
+    if (cached.wallet === wallet.publicKey.toBase58() && cached.collection && cached.skins?.length === 5) {
+      collectionMint = { publicKey: new PublicKey(cached.collection) };
+      for (const spec of slotSkins) {
+        const mint = cached.skins.find((entry) => entry.slot === spec.slot)?.mint;
+        if (!mint) throw new Error("mint cache incomplete");
+        mintedSkins.push({ ...spec, mint: { publicKey: new PublicKey(mint) } });
+      }
     }
-    const fundWallet = new Transaction().add(
-      SystemProgram.transfer({
-        fromPubkey: chain.payer.publicKey,
-        toPubkey: wallet.publicKey,
-        lamports: fundLamports,
+  } catch {
+    collectionMint = null;
+    mintedSkins.length = 0;
+  }
+  if (!collectionMint || mintedSkins.length !== 5) {
+    collectionMint = await createNft(chain.connection, chain.payer, chain.payer, {
+      name: "Coratide Skins",
+      symbol: "CORASKIN",
+      uri: "https://example.invalid/collection.json",
+      sellerFeeBasisPoints: 500,
+      creators: [{ address: chain.payer.publicKey, verified: true, share: 100 }],
+      collection: null,
+      collectionDetails: false,
+    });
+    mintedSkins.length = 0;
+    for (const spec of slotSkins) {
+      const mint = await createNft(chain.connection, chain.payer, wallet, {
+        name: spec.name,
+        symbol: "CORASKIN",
+        uri: `https://example.invalid/${spec.skinId}.json`,
+        sellerFeeBasisPoints: 500,
+        creators: [{ address: chain.payer.publicKey, verified: true, share: 100 }],
+        collection: { verified: false, key: collectionMint.publicKey },
+        collectionDetails: false,
+      });
+      const verifyTx = new Transaction().add(verifyCollectionIx(chain.payer, mint, collectionMint.publicKey));
+      await sendAndConfirmTransaction(chain.connection, verifyTx, [chain.payer], { commitment: "confirmed" });
+      mintedSkins.push({ ...spec, mint });
+    }
+    await (await import("node:fs/promises")).writeFile(
+      mintCacheFile,
+      JSON.stringify({
+        wallet: wallet.publicKey.toBase58(),
+        collection: collectionMint.publicKey.toBase58(),
+        skins: mintedSkins.map((entry) => ({ slot: entry.slot, mint: entry.mint.publicKey.toBase58() })),
       }),
+      { mode: 0o600 },
     );
-    await sendAndConfirmTransaction(chain.connection, fundWallet, [chain.payer], { commitment: "confirmed" });
+  }
+  const skinMint = mintedSkins[0].mint;
+
+  if (chain.cluster === "devnet") {
+    const walletBalance = await chain.connection.getBalance(wallet.publicKey, "confirmed");
+    if (walletBalance < 6_000_000) {
+      const payerBalance = await chain.connection.getBalance(chain.payer.publicKey, "confirmed");
+      const fundLamports = 8_000_000;
+      if (payerBalance < fundLamports + 4_000_000) {
+        throw new Error(`Fixture payer balance too low after minting: ${payerBalance}`);
+      }
+      const fundWallet = new Transaction().add(
+        SystemProgram.transfer({
+          fromPubkey: chain.payer.publicKey,
+          toPubkey: wallet.publicKey,
+          lamports: fundLamports,
+        }),
+      );
+      await sendAndConfirmTransaction(chain.connection, fundWallet, [chain.payer], { commitment: "confirmed" });
+    }
   } else {
     await airdrop(chain.connection, wallet.publicKey, 1_000_000_000);
   }
-
-  const collectionMint = await createNft(chain.connection, chain.payer, chain.payer, {
-    name: "Coratide Skins",
-    symbol: "CORASKIN",
-    uri: "https://example.invalid/collection.json",
-    sellerFeeBasisPoints: 500,
-    creators: [{ address: chain.payer.publicKey, verified: true, share: 100 }],
-    collection: null,
-    collectionDetails: false,
-  });
-
-  const skinMint = await createNft(chain.connection, chain.payer, wallet, {
-    name: "Coratide Abyss Ember",
-    symbol: "CORASKIN",
-    uri: "https://example.invalid/abyss-ember.json",
-    sellerFeeBasisPoints: 500,
-    creators: [{ address: chain.payer.publicKey, verified: true, share: 100 }],
-    collection: { verified: false, key: collectionMint.publicKey },
-    collectionDetails: false,
-  });
-
-  const verifyTx = new Transaction().add(verifyCollectionIx(chain.payer, skinMint, collectionMint.publicKey));
-  await sendAndConfirmTransaction(chain.connection, verifyTx, [chain.payer], { commitment: "confirmed" });
 
   await api(base, "/api/fixtures/ac7-runtime", {
     method: "POST",
@@ -436,76 +555,170 @@ try {
   proof.walletLink = await signSiws(playerId, base, wallet);
 
   let nfts = await api(base, `/api/player/${playerId}/nfts`);
-  for (let i = 0; i < 20 && (!nfts.res.ok || !(nfts.body.nfts ?? []).some((entry) => entry.royalty?.pass)); i++) {
+  for (let i = 0; i < 30 && (!nfts.res.ok || (nfts.body.nfts ?? []).filter((entry) => entry.royalty?.pass).length < 5); i++) {
     await new Promise((r) => setTimeout(r, 1000));
     nfts = await api(base, `/api/player/${playerId}/nfts`);
   }
   if (!nfts.res.ok) throw new Error(nfts.body.error ?? "nft read failed");
-  if (!(nfts.body.nfts ?? []).some((entry) => entry.royalty?.pass)) {
-    throw new Error(`No royalty-passing cosmetic NFTs visible to the server: ${JSON.stringify(nfts.body)}`);
+  const royaltyPasses = (nfts.body.nfts ?? []).filter((entry) => entry.royalty?.pass);
+  if (royaltyPasses.length < 5) {
+    throw new Error(`Expected 5 royalty-passing cosmetic NFTs, saw ${royaltyPasses.length}: ${JSON.stringify(nfts.body)}`);
   }
   proof.nft = nfts.body;
   proof.royalty = nfts.body.nfts?.[0]?.royalty ?? null;
 
-  const quote = await api(base, `/api/player/${playerId}/paint-bay/quote`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ mint: skinMint.publicKey.toBase58(), currency: "SOL" }),
-  });
-  if (!quote.res.ok) throw new Error(quote.body.error ?? "quote failed");
-  const treasury = new PublicKey(quote.body.quote.treasury);
-  const payTx = new Transaction().add(
-    SystemProgram.transfer({
-      fromPubkey: wallet.publicKey,
-      toPubkey: treasury,
-      lamports: quote.body.quote.amount,
+  const splMint = Keypair.generate();
+  const splLamports = await getMinimumBalanceForRentExemptMint(chain.connection);
+  const walletAta = getAssociatedTokenAddressSync(splMint.publicKey, wallet.publicKey);
+  const createSpl = new Transaction().add(
+    SystemProgram.createAccount({
+      fromPubkey: chain.payer.publicKey,
+      newAccountPubkey: splMint.publicKey,
+      space: MINT_SIZE,
+      lamports: splLamports,
+      programId: TOKEN_PROGRAM_ID,
     }),
-    new TransactionInstruction({
-      keys: [{ pubkey: wallet.publicKey, isSigner: true, isWritable: false }],
-      programId: MEMO_PROGRAM_ID,
-      data: Buffer.from(quote.body.quote.memo),
-    }),
+    createInitializeMintInstruction(splMint.publicKey, 6, chain.payer.publicKey, null),
+    createAssociatedTokenAccountInstruction(chain.payer.publicKey, walletAta, wallet.publicKey, splMint.publicKey),
+    createMintToInstruction(splMint.publicKey, walletAta, chain.payer.publicKey, 1_000_000),
   );
-  const signature = await sendAndConfirmTransaction(chain.connection, payTx, [wallet], { commitment: "confirmed" });
-  proof.signature = signature;
-  proof.explorer =
-    proof.cluster === "devnet"
-      ? `https://explorer.solana.com/tx/${signature}?cluster=devnet`
-      : `local validator, not devnet: ${signature}`;
-
-  const activated = await api(base, `/api/player/${playerId}/paint-bay/activate`, {
+  const splMintSig = await sendAndConfirmTransaction(chain.connection, createSpl, [chain.payer, splMint], {
+    commitment: "confirmed",
+  });
+  await api(base, "/api/fixtures/ac7-runtime", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ requestId: quote.body.quote.requestId, signature }),
+    body: JSON.stringify({ usdcMint: splMint.publicKey.toBase58() }),
   });
-  if (!activated.res.ok) throw new Error(activated.body.error ?? "activate failed");
-  proof.receipt = activated.body.receipt;
-  proof.snapshotCosmetics = activated.body.snapshot?.cosmetics ?? null;
-  proof.royalty = activated.body.royalty ?? proof.royalty;
+  proof.usdcPath = {
+    mint: splMint.publicKey.toBase58(),
+    kind: "devnet SPL test mint equivalent, 6 decimals; Circle USDC faucet was not used",
+    officialDevnetUsdcMint: "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
+    mintSignature: splMintSig,
+  };
+
+  const activations = [];
+  let lastActivated = null;
+  let firstQuote = null;
+  let firstSignature = null;
+  for (const spec of mintedSkins) {
+    const quote = await api(base, `/api/player/${playerId}/paint-bay/quote`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mint: spec.mint.publicKey.toBase58(), currency: spec.currency }),
+    });
+    if (!quote.res.ok) throw new Error(quote.body.error ?? "quote failed");
+    const treasury = new PublicKey(quote.body.quote.treasury);
+    const payTx = new Transaction();
+    if (spec.currency === "SOL") {
+      payTx.add(
+        SystemProgram.transfer({
+          fromPubkey: wallet.publicKey,
+          toPubkey: treasury,
+          lamports: quote.body.quote.amount,
+        }),
+      );
+    } else {
+      const dest = getAssociatedTokenAddressSync(splMint.publicKey, treasury);
+      const destInfo = await chain.connection.getAccountInfo(dest, "confirmed");
+      if (!destInfo) {
+        payTx.add(createAssociatedTokenAccountInstruction(wallet.publicKey, dest, treasury, splMint.publicKey));
+      }
+      payTx.add(
+        createTransferCheckedInstruction(
+          walletAta,
+          splMint.publicKey,
+          dest,
+          wallet.publicKey,
+          quote.body.quote.amount,
+          6,
+        ),
+      );
+    }
+    payTx.add(
+      new TransactionInstruction({
+        keys: [{ pubkey: wallet.publicKey, isSigner: true, isWritable: false }],
+        programId: MEMO_PROGRAM_ID,
+        data: Buffer.from(quote.body.quote.memo),
+      }),
+    );
+    const signature = await sendAndConfirmTransaction(chain.connection, payTx, [wallet], { commitment: "confirmed" });
+    const activated = await api(base, `/api/player/${playerId}/paint-bay/activate`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ requestId: quote.body.quote.requestId, signature }),
+    });
+    if (!activated.res.ok) throw new Error(activated.body.error ?? `activate ${spec.slot} failed`);
+    activations.push({
+      slot: spec.slot,
+      skinId: spec.skinId,
+      mint: spec.mint.publicKey.toBase58(),
+      currency: spec.currency,
+      signature,
+      explorer: `https://explorer.solana.com/tx/${signature}?cluster=devnet`,
+      receipt: activated.body.receipt,
+      royalty: activated.body.royalty,
+    });
+    lastActivated = activated.body;
+    if (!firstQuote) {
+      firstQuote = quote.body.quote;
+      firstSignature = signature;
+    }
+  }
+  proof.activations = activations;
+  proof.signature = firstSignature;
+  proof.explorer = `https://explorer.solana.com/tx/${firstSignature}?cluster=devnet`;
+  proof.receipt = activations.find((entry) => entry.currency === "SOL")?.receipt ?? lastActivated?.receipt ?? null;
+  proof.usdcReceipt = activations.find((entry) => entry.currency === "USDC")?.receipt ?? null;
+  proof.snapshotCosmetics = lastActivated?.snapshot?.cosmetics ?? null;
+  proof.royalty = lastActivated?.royalty ?? proof.royalty;
 
   const reuse = await api(base, `/api/player/${playerId}/paint-bay/activate`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ requestId: quote.body.quote.requestId, signature }),
+    body: JSON.stringify({ requestId: firstQuote.requestId, signature: firstSignature }),
   });
   proof.signatureReuseRejected = reuse.res.status === 400;
 
   const auditRuntime = await api(base, "/api/audit/custody");
   const auditStatic = await runCustodyAudit();
   proof.audit = { runtime: auditRuntime.body, static: auditStatic };
+  try {
+    const { spawnSync } = await import("node:child_process");
+    const captured = spawnSync("node", ["scripts/capture-ac7-skins.mjs", playerId], {
+      cwd: root,
+      encoding: "utf8",
+      timeout: 180_000,
+    });
+    proof.screenshots = {
+      ok: captured.status === 0,
+      stdout: captured.stdout?.slice(-2000) ?? "",
+      stderr: captured.stderr?.slice(-1000) ?? "",
+    };
+  } catch (captureError) {
+    proof.screenshots = { ok: false, error: String(captureError) };
+  }
   proof.playerId = playerId;
   proof.skinMint = skinMint.publicKey.toBase58();
   proof.collectionMint = collectionMint.publicKey.toBase58();
   proof.pass = Boolean(
-    proof.walletLink.link.linked &&
+    proof.cluster === "devnet" &&
+      proof.walletLink.link.linked &&
       proof.signature &&
       proof.receipt?.currency === "SOL" &&
       proof.receipt?.feeLamports > 0 &&
+      proof.usdcReceipt?.currency === "USDC" &&
+      proof.usdcReceipt?.feeUsdcUnits > 0 &&
       proof.royalty?.pass &&
       proof.audit.runtime.pass &&
       proof.audit.static.pass &&
       proof.snapshotCosmetics?.carapace?.skinId === "abyss-ember" &&
-      proof.signatureReuseRejected,
+      proof.snapshotCosmetics?.droneBay?.skinId === "reef-jade" &&
+      proof.snapshotCosmetics?.drone?.skinId === "violet-pulse" &&
+      proof.snapshotCosmetics?.cargoPod?.skinId === "amber-hold" &&
+      proof.snapshotCosmetics?.station?.skinId === "trench-lantern" &&
+      proof.signatureReuseRejected &&
+      proof.screenshots?.ok,
   );
 
   await mkdir(artifactDir, { recursive: true });

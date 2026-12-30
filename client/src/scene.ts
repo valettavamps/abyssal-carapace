@@ -152,6 +152,7 @@ export class UnderwaterScene {
   private readonly carrier = new THREE.Group();
   private readonly drones: DroneVisual[] = [];
   private readonly pods: THREE.Object3D[] = [];
+  private readonly bayHatches: THREE.Mesh[] = [];
   private readonly keys = new Set<string>();
   private readonly clock = new THREE.Clock();
   private snow: THREE.Points;
@@ -307,6 +308,8 @@ export class UnderwaterScene {
     this.syncEnvironmentMaterials();
     this.rebuildSnow(this.preset.marineSnow);
     this.refreshMaterials();
+    this.appliedCarapaceSkin = "";
+    if (this.lastSnapshot) this.applyCosmetics(this.lastSnapshot.cosmetics);
     this.rays.forEach((ray, i) => {
       ray.visible = i < this.preset.godRays;
     });
@@ -385,6 +388,7 @@ export class UnderwaterScene {
       this.scene.fog = new THREE.FogExp2(fog.color, this.quality === "low" ? fog.density * 0.7 : fog.density);
     }
     this.worldEnv.setOverviewMarkers(snapshot.overview ?? []);
+    this.worldEnv.setStationSkin(snapshot.cosmetics?.station?.color ?? null);
     this.worldEnv.setOutposts(snapshot.outposts ?? []);
     const serverDriven = snapshot.nav?.mode && snapshot.nav.mode !== "idle";
     if (serverDriven || !this.destination) {
@@ -409,7 +413,7 @@ export class UnderwaterScene {
         });
       }
       if (state.status === "docked") this.clearTrail(drone);
-      const biolumeVisible = this.quality !== "low";
+      const biolumeVisible = this.quality !== "low" || Boolean(snapshot.cosmetics?.drone);
       drone.root.traverse((obj) => {
         if (obj.userData.biolume && obj.visible !== biolumeVisible) obj.visible = biolumeVisible;
       });
@@ -790,6 +794,16 @@ export class UnderwaterScene {
     drone.trail.visible = false;
   }
 
+  private bayHardpoints(): THREE.Vector3[] {
+    const flankX = this.hullHalfWidth + this.podHalfThickness - 0.42;
+    return [
+      new THREE.Vector3(-flankX, 0.02, 1.15),
+      new THREE.Vector3(flankX, 0.02, 1.15),
+      new THREE.Vector3(-flankX, 0.02, -1.25),
+      new THREE.Vector3(flankX, 0.02, -1.25),
+    ];
+  }
+
   private syncPods(bays: BaySlot[]): void {
     while (this.pods.length < 4) {
       const pod = this.podTemplate ? this.wrapModel(this.podTemplate, "module_cargo_pod", POD_SCALE) : new THREE.Group();
@@ -797,17 +811,26 @@ export class UnderwaterScene {
       this.carrier.add(pod);
       this.pods.push(pod);
     }
-    const flankX = this.hullHalfWidth + this.podHalfThickness - 0.42;
-    const hardpoints = [
-      new THREE.Vector3(-flankX, 0.02, 1.15),
-      new THREE.Vector3(flankX, 0.02, 1.15),
-      new THREE.Vector3(-flankX, 0.02, -1.25),
-      new THREE.Vector3(flankX, 0.02, -1.25),
-    ];
+    while (this.bayHatches.length < 4) {
+      const hatch = new THREE.Mesh(
+        new THREE.BoxGeometry(0.72, 0.18, 1.05),
+        new THREE.MeshLambertMaterial({ color: 0x3d6d78, emissive: 0x12343c, emissiveIntensity: 0.18 }),
+      );
+      hatch.userData.bayHatch = true;
+      hatch.castShadow = this.preset.shadows;
+      this.carrier.add(hatch);
+      this.bayHatches.push(hatch);
+    }
+    const hardpoints = this.bayHardpoints();
     bays.forEach((bay, i) => {
       const pod = this.pods[i]!;
-      pod.visible = bay.fitting === "cargo_pod";
+      const hatch = this.bayHatches[i]!;
+      const cargo = bay.fitting === "cargo_pod";
+      pod.visible = cargo;
+      hatch.visible = !cargo;
       pod.position.copy(hardpoints[i]!);
+      hatch.position.copy(hardpoints[i]!);
+      hatch.position.y += 0.08;
       if (pod.visible) this.prepareMaterials(pod, false);
     });
   }
@@ -815,14 +838,45 @@ export class UnderwaterScene {
   private applyCosmetics(loadout: CosmeticLoadout | undefined): void {
     if (this.compareLock) return;
     const carapace = loadout?.carapace?.color ?? "";
-    if (this.carrierVisual && carapace !== this.appliedCarapaceSkin) {
+    if (this.carrierVisual) {
       this.tintObject(this.carrierVisual, carapace || null);
       this.appliedCarapaceSkin = carapace;
+    }
+    const bayColor = loadout?.droneBay?.color ?? null;
+    for (const hatch of this.bayHatches) {
+      if (!hatch.visible) continue;
+      const material = hatch.material as THREE.MeshLambertMaterial;
+      if (!hatch.userData.baseColor) hatch.userData.baseColor = material.color.clone();
+      if (bayColor) {
+        material.color.set(bayColor);
+        material.emissive.set(bayColor);
+        material.emissiveIntensity = 0.35;
+      } else {
+        material.color.copy(hatch.userData.baseColor as THREE.Color);
+        material.emissive.set(0x12343c);
+        material.emissiveIntensity = 0.18;
+      }
+    }
+    const droneColor = loadout?.drone?.color ?? null;
+    for (const drone of this.drones) {
+      this.tintObject(drone.root, droneColor);
+      if (droneColor) {
+        drone.glowColor.set(droneColor);
+        drone.root.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (mesh.userData.biolume && mesh.material instanceof THREE.MeshBasicMaterial) {
+            mesh.material.color.copy(drone.glowColor);
+            mesh.visible = true;
+            mesh.scale.setScalar(3.2);
+          }
+        });
+      }
     }
     const podColor = loadout?.cargoPod?.color ?? null;
     for (const pod of this.pods) {
       if (pod.visible) this.tintObject(pod, podColor);
     }
+    this.worldEnv.setStationSkin(loadout?.station?.color ?? null);
   }
 
   private tintObject(root: THREE.Object3D, color: string | null): void {
@@ -832,8 +886,19 @@ export class UnderwaterScene {
       const material = mesh.material as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | THREE.MeshBasicMaterial;
       if (!material || !("color" in material)) return;
       if (!mesh.userData.baseColor) mesh.userData.baseColor = material.color.clone();
-      if (color) material.color.set(color);
-      else material.color.copy(mesh.userData.baseColor as THREE.Color);
+      if (color) {
+        material.color.set(color);
+        if ("emissive" in material && material.emissive) {
+          if (!mesh.userData.baseEmissive) mesh.userData.baseEmissive = material.emissive.clone();
+          material.emissive.set(color);
+          material.emissiveIntensity = 0.28;
+        }
+      } else {
+        material.color.copy(mesh.userData.baseColor as THREE.Color);
+        if ("emissive" in material && material.emissive && mesh.userData.baseEmissive) {
+          material.emissive.copy(mesh.userData.baseEmissive as THREE.Color);
+        }
+      }
     });
   }
 
@@ -1300,6 +1365,19 @@ export class UnderwaterScene {
     } else if (shot === "combat" || shot === "wreck" || shot === "guard") {
       this.camera.position.copy(this.carrier.position).add(new THREE.Vector3(12.4, 6.2, 9.4));
       this.controls.target.copy(this.carrier.position);
+    } else if (shot === "skin-carapace") {
+      this.camera.position.copy(this.carrier.position).add(new THREE.Vector3(10.6, 5.4, 7.2));
+      this.controls.target.copy(this.carrier.position).add(new THREE.Vector3(0.2, 0.1, 0));
+    } else if (shot === "skin-bay" || shot === "skin-cargo") {
+      this.camera.position.copy(this.carrier.position).add(new THREE.Vector3(8.4, 3.6, 1.2));
+      this.controls.target.copy(this.carrier.position).add(new THREE.Vector3(2.4, 0.1, 0.2));
+    } else if (shot === "skin-drone") {
+      this.camera.position.copy(this.carrier.position).add(new THREE.Vector3(0.2, 13.5, 0.4));
+      this.controls.target.copy(this.carrier.position);
+    } else if (shot === "skin-station") {
+      const dock = zone.beach?.dock ?? { x: 0, y: 1.4, z: -24 };
+      this.camera.position.set(dock.x + 6.8, 5.6, dock.z + 8.4);
+      this.controls.target.set(dock.x, dock.y + 0.4, dock.z);
     } else if (shot === "nest") {
       this.camera.position.set(2.2, 8.4, -18);
       this.controls.target.set(0, 2.2, -32);

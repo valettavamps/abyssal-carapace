@@ -45,11 +45,16 @@ export async function payPaintBayFee(playerId: string, mint: string, currency: "
       }),
     );
   } else {
-    const { createTransferInstruction, getAssociatedTokenAddressSync } = await import("@solana/spl-token");
+    const {
+      createAssociatedTokenAccountIdempotentInstruction,
+      createTransferCheckedInstruction,
+      getAssociatedTokenAddressSync,
+    } = await import("@solana/spl-token");
     const usdcMint = new PublicKey(quote.usdcMint!);
     const source = getAssociatedTokenAddressSync(usdcMint, payer);
     const dest = getAssociatedTokenAddressSync(usdcMint, treasury);
-    tx.add(createTransferInstruction(source, dest, payer, quote.amount));
+    tx.add(createAssociatedTokenAccountIdempotentInstruction(payer, dest, treasury, usdcMint));
+    tx.add(createTransferCheckedInstruction(source, usdcMint, dest, payer, quote.amount, 6));
   }
   tx.add(
     new TransactionInstruction({

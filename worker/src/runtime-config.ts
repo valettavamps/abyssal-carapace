@@ -5,6 +5,7 @@ export interface Ac7RuntimeConfig {
   rpcUrl?: string;
   cluster?: string;
   collectionMint?: string;
+  usdcMint?: string;
 }
 
 const KEY = "ac7-runtime-config";
@@ -37,5 +38,6 @@ export function applyRuntimeEnv(env: Env, runtime: Ac7RuntimeConfig): Env {
     SOLANA_RPC_URL: runtime.rpcUrl ?? env.SOLANA_RPC_URL,
     SOLANA_CLUSTER: runtime.cluster ?? env.SOLANA_CLUSTER,
     CORATIDE_COLLECTION_MINT: runtime.collectionMint ?? env.CORATIDE_COLLECTION_MINT,
+    USDC_MINT_DEVNET: runtime.usdcMint ?? env.USDC_MINT_DEVNET,
   };
 }

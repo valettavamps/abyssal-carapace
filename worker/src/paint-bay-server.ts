@@ -100,6 +100,9 @@ export async function fetchAndParsePayment(
   let lamportsToTreasury = 0;
   let usdcToTreasury = 0;
   let memo: string | null = null;
+  if (usdcMint) {
+    usdcToTreasury = splAmountReceived(result.meta, treasury, usdcMint);
+  }
   const instructions = [
     ...(result.transaction?.message?.instructions ?? []),
     ...((result.meta?.innerInstructions ?? []).flatMap((inner: any) => inner.instructions ?? [])),
@@ -108,16 +111,6 @@ export async function fetchAndParsePayment(
     const program = ix.programId ?? ix.program;
     if (ix.parsed?.type === "transfer" && ix.parsed?.info?.destination === treasury) {
       lamportsToTreasury += Number(ix.parsed.info.lamports ?? 0);
-    }
-    if (
-      (ix.parsed?.type === "transfer" || ix.parsed?.type === "transferChecked") &&
-      usdcMint &&
-      (ix.parsed?.info?.mint === usdcMint || !ix.parsed?.info?.mint)
-    ) {
-      const dest = ix.parsed.info.destination;
-      if (typeof dest === "string") {
-        usdcToTreasury += Number(ix.parsed.info.tokenAmount?.amount ?? ix.parsed.info.amount ?? 0);
-      }
     }
     if (program === "spl-memo" || ix.program === "spl-memo" || ix.programId === "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr") {
       memo = typeof ix.parsed === "string" ? ix.parsed : (ix.parsed?.info ?? memo);
@@ -139,6 +132,26 @@ export async function fetchAndParsePayment(
     usdcToTreasury,
     memo,
   };
+}
+
+function splAmountReceived(meta: any, treasury: string, mint: string): number {
+  const pre = tokenBalanceMap(meta?.preTokenBalances, treasury, mint);
+  const post = tokenBalanceMap(meta?.postTokenBalances, treasury, mint);
+  let received = 0;
+  for (const [account, amount] of post) {
+    received += Math.max(0, amount - (pre.get(account) ?? 0));
+  }
+  return received;
+}
+
+function tokenBalanceMap(entries: any[] | undefined, owner: string, mint: string): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const entry of entries ?? []) {
+    if (entry?.owner !== owner || entry?.mint !== mint) continue;
+    const account = String(entry.accountIndex ?? entry.owner);
+    map.set(account, Number(entry.uiTokenAmount?.amount ?? 0));
+  }
+  return map;
 }
 
 export async function storeReceipt(storage: DurableObjectStorage, receipt: PaintBayReceipt): Promise<PaintBayReceipt> {
