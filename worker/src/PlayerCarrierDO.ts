@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { isLocalGrantHost, type GameAction, type WorldSocialState } from "@abyssal/shared";
 import { PlayerCarrierEngine } from "./engine.js";
 import type { Env } from "./env.js";
-import { issueWalletNonce, linkWallet, loadWalletLink, walletView } from "./wallet.js";
+import { issueWalletNonce, linkWallet, linkWalletForLocalFixture, loadWalletLink, walletView } from "./wallet.js";
 import { collectionMintFor, applyRuntimeEnv, type Ac7RuntimeConfig } from "./runtime-config.js";
 import { readOwnedCosmeticNfts } from "./nfts.js";
 import {
@@ -93,6 +93,14 @@ export class PlayerCarrierDO extends DurableObject<Env> {
       if (request.method === "POST" && url.pathname.endsWith("/wallet/link")) {
         const body = (await request.json()) as { pubkey?: string; message?: string; signature?: string };
         return json(await linkWallet(this.ctx.storage, this.env, playerId, body, Date.now()));
+      }
+
+      if (request.method === "POST" && url.pathname.endsWith("/wallet/fixture-link")) {
+        if (!isLocalGrantHost(url.hostname)) {
+          return json({ error: "Fixture wallet link is local/dev only", code: "local_only" }, 403);
+        }
+        const body = (await request.json()) as { pubkey?: string };
+        return json(await linkWalletForLocalFixture(this.ctx.storage, this.env, body.pubkey ?? "", Date.now()));
       }
 
       if (request.method === "GET" && url.pathname.endsWith("/nfts")) {

@@ -88,6 +88,31 @@ export default {
       );
     }
 
+    if (url.pathname === "/api/fixtures/link-wallet") {
+      if (!isLocalGrantHost(url.hostname)) {
+        return withCors(json({ error: "Fixture wallet link is local/dev only" }, 403));
+      }
+      if (request.method !== "POST") return withCors(json({ error: "POST required" }, 405));
+      const body = (await request.json()) as { playerId?: string; pubkey?: string };
+      const playerId = body.playerId ?? "";
+      if (!/^[a-zA-Z0-9_-]{3,80}$/.test(playerId)) {
+        return withCors(json({ error: "Invalid player id" }, 400));
+      }
+      const stub = env.PLAYER_CARRIER.get(env.PLAYER_CARRIER.idFromName(playerId));
+      const dest = new URL(request.url);
+      dest.searchParams.set("playerId", playerId);
+      dest.pathname = "/wallet/fixture-link";
+      return withCors(
+        await stub.fetch(
+          new Request(dest.toString(), {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ pubkey: body.pubkey ?? "" }),
+          }),
+        ),
+      );
+    }
+
     if (url.pathname === "/api/fixtures/ac7-runtime") {
       if (!isLocalGrantHost(url.hostname)) {
         return withCors(json({ error: "Runtime Solana config is local/dev only" }, 403));
