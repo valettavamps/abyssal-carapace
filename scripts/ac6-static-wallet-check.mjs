@@ -7,16 +7,11 @@ const SCAN_DIRS = ["shared/src", "worker/src", "client/src"];
 const ROUTE_FILES = ["worker/src/index.ts", "worker/src/PlayerCarrierDO.ts", "worker/src/OceanWorldDO.ts", "worker/src/engine.ts"];
 const REQUIRE_PATTERNS = [
   /requireWallet/,
-  /connectWallet/,
-  /walletRequired\s*[:=]\s*true/,
   /mustConnectWallet/,
-  /signTransaction/,
-  /verifySignature/,
-  /nacl\.sign/,
+  /walletRequired\s*[:=]\s*true/,
   /status:\s*402/,
   /HTTP 402/,
   /payment required/i,
-  /headers\.get\(\s*["']authorization["']\s*\)/i,
 ];
 
 async function walk(dir) {
@@ -50,9 +45,6 @@ export async function runStaticWalletCheck() {
   const routeHits = [];
   for (const rel of ROUTE_FILES) {
     const text = await readFile(path.join(root, rel), "utf8");
-    if (/headers\.get\(\s*["']authorization["']\s*\)/i.test(text)) {
-      routeHits.push({ file: rel, reason: "route reads an Authorization header" });
-    }
     if (/walletRequired\s*[:=]\s*true/.test(text) || /status:\s*402/.test(text)) {
       routeHits.push({ file: rel, reason: "route requires a wallet or payment" });
     }
@@ -60,6 +52,10 @@ export async function runStaticWalletCheck() {
 
   const index = await readFile(path.join(root, "worker/src/index.ts"), "utf8");
   const routes = [...index.matchAll(/url\.pathname(?:\.match\()?[^\n]+/g)].map((match) => match[0]);
+  const health = await readFile(path.join(root, "worker/src/index.ts"), "utf8");
+  if (!/walletRequired:\s*false/.test(health)) {
+    routeHits.push({ file: "worker/src/index.ts", reason: "health route no longer advertises walletRequired: false" });
+  }
 
   return {
     pass: hits.length === 0 && routeHits.length === 0,
@@ -68,7 +64,8 @@ export async function runStaticWalletCheck() {
     routes,
     hits,
     routeHits,
-    walletCodePresent: false,
+    walletOptional: true,
+    walletCodePresent: /\/wallet/.test(index),
   };
 }
 

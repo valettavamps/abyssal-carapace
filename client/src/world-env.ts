@@ -128,6 +128,7 @@ export class WorldEnvironment {
   private preset: QualityPreset = QUALITY_PRESETS.medium;
   private discovered: OverviewEntry[] = [];
   private markerKey = "";
+  private stationSkin: string | null = null;
 
   constructor(private readonly scene: THREE.Scene) {
     this.scene.add(this.root);
@@ -233,6 +234,12 @@ export class WorldEnvironment {
     this.rebuild();
   }
 
+  setStationSkin(color: string | null): void {
+    if (this.stationSkin === color) return;
+    this.stationSkin = color;
+    this.applyStationSkin();
+  }
+
   setOutposts(stations: OutpostStation[]): void {
     const local = stations.filter((station) => station.zoneId === this.zoneId);
     const key = local.map((station) => `${station.id}:${Math.round(station.hull)}`).join("|");
@@ -240,8 +247,11 @@ export class WorldEnvironment {
     this.outpostKey = key;
     this.outposts.clear();
     for (const station of local) {
-      this.outposts.add(buildOutpostMesh(station, this.quality));
+      const mesh = buildOutpostMesh(station, this.quality);
+      mesh.userData.stationSkin = true;
+      this.outposts.add(mesh);
     }
+    this.applyStationSkin();
   }
 
   setOverviewMarkers(entries: OverviewEntry[]): void {
@@ -350,6 +360,36 @@ export class WorldEnvironment {
     this.buildLandmarks(zone);
     this.buildCurrents(zone);
     this.rebuildAnomalies();
+    this.applyStationSkin();
+  }
+
+  private applyStationSkin(): void {
+    const tint = (root: THREE.Object3D) => {
+      root.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const material = mesh.material as THREE.MeshLambertMaterial | THREE.MeshBasicMaterial;
+        if (!material || !("color" in material)) return;
+        if (!mesh.userData.baseColor) mesh.userData.baseColor = material.color.clone();
+        if (this.stationSkin) {
+          material.color.set(this.stationSkin);
+          if ("emissive" in material && material.emissive) {
+            if (!mesh.userData.baseEmissive) mesh.userData.baseEmissive = material.emissive.clone();
+            material.emissive.set(this.stationSkin);
+            material.emissiveIntensity = 0.45;
+          }
+        } else {
+          material.color.copy(mesh.userData.baseColor as THREE.Color);
+          if ("emissive" in material && material.emissive && mesh.userData.baseEmissive) {
+            material.emissive.copy(mesh.userData.baseEmissive as THREE.Color);
+          }
+        }
+      });
+    };
+    this.landmarks.traverse((obj) => {
+      if (obj.userData.stationSkin) tint(obj);
+    });
+    for (const child of this.outposts.children) tint(child);
   }
 
   private rebuildAnomalies(): void {
@@ -840,6 +880,7 @@ export class WorldEnvironment {
     );
     dock.position.set(beach.dock.x, Math.max(0.7, seafloorHeight(zone, beach.dock.x, beach.dock.z) + 0.28), beach.dock.z);
     dock.userData.landmarkId = `${beach.id}-dock`;
+    dock.userData.stationSkin = true;
     this.landmarks.add(dock);
 
     if (beach.nesting) {
@@ -873,6 +914,7 @@ export class WorldEnvironment {
     const group = buildBuoyStationMesh(this.quality, WATER_SURFACE_Y, this.lookMaps);
     group.position.set(station.position.x, 0, station.position.z);
     group.userData.landmarkId = station.id;
+    group.userData.stationSkin = true;
     this.landmarks.add(group);
   }
 
@@ -890,6 +932,7 @@ export class WorldEnvironment {
     );
     pylon.position.set(anchor.position.x, anchor.position.y, anchor.position.z);
     pylon.userData.landmarkId = anchor.id;
+    pylon.userData.stationSkin = true;
     this.landmarks.add(pylon);
     const cap = new THREE.Mesh(
       new THREE.CylinderGeometry(0.7, 0.55, 0.28, 8),

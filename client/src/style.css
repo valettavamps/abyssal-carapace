@@ -82,6 +82,7 @@ h3 { margin: 12px 0 6px; font-size: 12px; color: var(--amber); }
 .card { border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; margin-bottom: 4px; background: rgba(8, 28, 38, 0.7); }
 .row { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin: 4px 0; font-size: 12px; }
 .muted { color: var(--muted); }
+#paint-bay-receipt { overflow-wrap: anywhere; word-break: break-all; }
 button, select {
   background: #0d3340; color: var(--text); border: 1px solid var(--line);
   border-radius: 6px; padding: 5px 8px; cursor: pointer; font-size: 12px;

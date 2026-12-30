@@ -11,6 +11,7 @@ test-results/
 client/dist/
 worker/dist/
 *.tsbuildinfo
+gate3-ac7-api-proof.json
 .env
 .env.*
 !.env.example

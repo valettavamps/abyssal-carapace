@@ -26,14 +26,29 @@ export interface UiHandlers {
   act: (action: GameAction) => Promise<void>;
   onLandmarkMenu?: (landmarkId: string, x: number, y: number) => void;
   onLandmarkSelect?: (landmarkId: string) => void;
+  onConnectWallet?: (preferred: "phantom" | "solflare") => Promise<void>;
+  onLoadNfts?: () => Promise<void>;
+  onActivateNft?: (mint: string, currency: "SOL" | "USDC") => Promise<void>;
 }
 
-export function renderHud(el: HTMLElement, snapshot: PlayerSnapshot | null, fps: number): void {
+export interface OwnedNftView {
+  mint: string;
+  skin: { skinId: string; slot: string };
+  royalty: { pass: boolean };
+}
+
+export interface WalletHudState {
+  linked: boolean;
+  pubkey: string | null;
+}
+
+export function renderHud(el: HTMLElement, snapshot: PlayerSnapshot | null, fps: number, wallet?: WalletHudState): void {
   if (!snapshot) {
     el.innerHTML = `<span>FPS <b>${fps}</b></span>`;
     return;
   }
   const d = snapshot.derived;
+  const walletLabel = wallet?.linked && wallet.pubkey ? `${wallet.pubkey.slice(0, 4)}…${wallet.pubkey.slice(-4)}` : "none";
   el.innerHTML = `
     <span>FPS <b id="fps-meter">${fps}</b></span>
     <span>Speed <b id="hud-speed">${d.speed.toFixed(2)}</b></span>
@@ -44,11 +59,18 @@ export function renderHud(el: HTMLElement, snapshot: PlayerSnapshot | null, fps:
     <span>Hull <b>${Math.round(snapshot.combat?.hull ?? 0)}</b></span>
     <span>Shield <b>${Math.round(snapshot.combat?.shield ?? 0)}</b></span>
     <span>Guard <b>${Math.round(snapshot.combat?.guardHp ?? 0)}</b></span>
-    <span>Wallet <b id="hud-wallet">none</b></span>
+    <span>Wallet <b id="hud-wallet">${walletLabel}</b></span>
   `;
 }
 
-export function renderLeft(el: HTMLElement, snapshot: PlayerSnapshot | null, handlers: UiHandlers): void {
+export function renderLeft(
+  el: HTMLElement,
+  snapshot: PlayerSnapshot | null,
+  handlers: UiHandlers,
+  wallet?: WalletHudState,
+  nfts: OwnedNftView[] = [],
+  receiptNote = "",
+): void {
   if (!snapshot) {
     el.innerHTML = `<h2>Carrier Link</h2><p class="muted">Awaiting Durable Object state…</p>`;
     return;
@@ -121,6 +143,24 @@ export function renderLeft(el: HTMLElement, snapshot: PlayerSnapshot | null, han
     <h2>Cosmetic Skins</h2>
     <div class="card" id="skin-panel">
       <p class="muted">Visual only. No combat, shield, speed, training, or mining change. Guest play needs no wallet.</p>
+      <div class="row"><span>Wallet</span><span class="pill" id="skin-wallet">${wallet?.linked && wallet.pubkey ? wallet.pubkey : "optional · unlinked"}</span></div>
+      <div class="row">
+        <button data-connect-wallet="phantom">Connect Phantom</button>
+        <button data-connect-wallet="solflare">Connect Solflare</button>
+      </div>
+      <p class="muted">Devnet only. Linking signs a message. The server never holds keys or NFTs.</p>
+      <div class="row">
+        <button data-load-nfts="1">Read cosmetic NFTs</button>
+      </div>
+      ${
+        nfts
+          .map(
+            (nft) => `<div class="row"><span>${nft.skin.slot} · ${nft.skin.skinId}</span><span class="pill">${nft.royalty.pass ? "royalty ok" : "royalty fail"}</span></div>
+        <div class="row"><button class="amber" data-activate-nft="${nft.mint}" data-currency="SOL">Paint-Bay SOL</button><button data-activate-nft="${nft.mint}" data-currency="USDC">Paint-Bay USDC</button></div>`,
+          )
+          .join("") || `<p class="muted">No Coratide cosmetic NFTs loaded.</p>`
+      }
+      ${receiptNote ? `<p class="muted" id="paint-bay-receipt">${receiptNote}</p>` : ""}
       <div class="row"><span>Equipped</span><span class="pill">${equippedSkinCount(snapshot.cosmetics)} / 5</span></div>
       ${SKIN_CATALOG.filter((skin) => skin.skinId !== "standard-cyan")
         .map((skin) => `<div class="row"><span>${skin.slot}</span><span class="pill">${snapshot.cosmetics?.[slotKey(skin.slot)]?.skinId ?? "unskinned"}</span></div>`)
@@ -128,7 +168,7 @@ export function renderLeft(el: HTMLElement, snapshot: PlayerSnapshot | null, han
       ${
         isLocalHost()
           ? `<div class="row"><button class="amber" data-grant-skins="1">Local grant all slots</button><button data-clear-skins="1">Clear skins</button></div>`
-          : `<p class="muted">Wallet-linked equips land in a later gate. Core play stays free.</p>`
+          : `<p class="muted">Core play stays free. NFT skins activate in the Paint-Bay after a verified devnet fee.</p>`
       }
     </div>
     <h2>Sonar Overview</h2>
@@ -201,6 +241,22 @@ export function renderLeft(el: HTMLElement, snapshot: PlayerSnapshot | null, han
         bayIndex: Number(btn.dataset.fit),
         fitting: btn.dataset.fitting as BayFitting,
       });
+  });
+  el.querySelectorAll<HTMLButtonElement>("[data-connect-wallet]").forEach((btn) => {
+    btn.onclick = () => {
+      const preferred = btn.dataset.connectWallet === "solflare" ? "solflare" : "phantom";
+      void handlers.onConnectWallet?.(preferred);
+    };
+  });
+  el.querySelector<HTMLButtonElement>("[data-load-nfts]")?.addEventListener("click", () => {
+    void handlers.onLoadNfts?.();
+  });
+  el.querySelectorAll<HTMLButtonElement>("[data-activate-nft]").forEach((btn) => {
+    btn.onclick = () => {
+      const mint = btn.dataset.activateNft ?? "";
+      const currency = btn.dataset.currency === "USDC" ? "USDC" : "SOL";
+      void handlers.onActivateNft?.(mint, currency);
+    };
   });
   el.querySelector<HTMLButtonElement>("[data-grant-skins]")?.addEventListener("click", () => {
     void grantAllLocalSkins(snapshot.playerId).then(() => handlers.act({ type: "tick", ticks: 1 }));
