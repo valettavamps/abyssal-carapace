@@ -223,6 +223,7 @@ export class WorldEnvironment {
     if (this.quality === level && this.floor) return;
     this.quality = level;
     this.preset = QUALITY_PRESETS[level];
+    if (!this.mapsReady()) return;
     this.rebuild();
   }
 
@@ -231,7 +232,12 @@ export class WorldEnvironment {
     this.zoneId = zoneId;
     this.markerKey = "";
     this.outpostKey = "";
+    if (!this.mapsReady()) return;
     this.rebuild();
+  }
+
+  private mapsReady(): boolean {
+    return Boolean(this.lowMaps && this.lookMaps && this.rockMaps && this.sandMaps && this.eggMap);
   }
 
   setStationSkin(color: string | null): void {
@@ -367,29 +373,91 @@ export class WorldEnvironment {
     const tint = (root: THREE.Object3D) => {
       root.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
-        if (!mesh.isMesh) return;
+        if (!mesh.isMesh || mesh.userData.skinOverlay) return;
         const material = mesh.material as THREE.MeshLambertMaterial | THREE.MeshBasicMaterial;
         if (!material || !("color" in material)) return;
         if (!mesh.userData.baseColor) mesh.userData.baseColor = material.color.clone();
         if (this.stationSkin) {
           material.color.set(this.stationSkin);
+          if ("map" in material) {
+            if (mesh.userData.baseMap === undefined) mesh.userData.baseMap = material.map ?? null;
+            material.map = null;
+            material.needsUpdate = true;
+          }
           if ("emissive" in material && material.emissive) {
             if (!mesh.userData.baseEmissive) mesh.userData.baseEmissive = material.emissive.clone();
             material.emissive.set(this.stationSkin);
-            material.emissiveIntensity = 0.45;
+            material.emissiveIntensity = 0.9;
           }
         } else {
           material.color.copy(mesh.userData.baseColor as THREE.Color);
+          if ("map" in material && mesh.userData.baseMap !== undefined) {
+            material.map = (mesh.userData.baseMap as THREE.Texture | null) ?? null;
+            material.needsUpdate = true;
+          }
           if ("emissive" in material && material.emissive && mesh.userData.baseEmissive) {
             material.emissive.copy(mesh.userData.baseEmissive as THREE.Color);
           }
         }
+        this.syncStationLanterns(mesh, this.stationSkin);
       });
     };
     this.landmarks.traverse((obj) => {
       if (obj.userData.stationSkin) tint(obj);
     });
     for (const child of this.outposts.children) tint(child);
+  }
+
+  private syncStationLanterns(mesh: THREE.Mesh, color: string | null): void {
+    const name = "station-skin-lanterns";
+    let group = mesh.getObjectByName(name) as THREE.Group | undefined;
+    if (!color) {
+      if (group) group.visible = false;
+      return;
+    }
+    if (!group) {
+      group = new THREE.Group();
+      group.name = name;
+      const offsets: Array<[number, number, number]> = [
+        [-2.4, 0.55, -1.1],
+        [2.4, 0.55, -1.1],
+        [-2.4, 0.55, 1.1],
+        [2.4, 0.55, 1.1],
+        [0, 1.15, 0],
+      ];
+      for (const [x, y, z] of offsets) {
+        const lamp = new THREE.Mesh(
+          new THREE.SphereGeometry(0.55, 8, 6),
+          new THREE.MeshBasicMaterial({ color }),
+        );
+        lamp.position.set(x, y + 0.35, z);
+        lamp.userData.skinOverlay = true;
+        group.add(lamp);
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(0.72, 0.07, 6, 12),
+          new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }),
+        );
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(x, y - 0.12, z);
+        ring.userData.skinOverlay = true;
+        group.add(ring);
+      }
+      const beacon = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.28, 3.4, 8),
+        new THREE.MeshBasicMaterial({ color }),
+      );
+      beacon.position.set(0, 2.1, 0);
+      beacon.userData.skinOverlay = true;
+      group.add(beacon);
+      mesh.add(group);
+    }
+    group.traverse((obj) => {
+      const lamp = obj as THREE.Mesh;
+      if (lamp.isMesh && lamp.material && "color" in lamp.material) {
+        (lamp.material as THREE.MeshBasicMaterial).color.set(color);
+      }
+    });
+    group.visible = true;
   }
 
   private rebuildAnomalies(): void {
@@ -778,15 +846,10 @@ export class WorldEnvironment {
   private buildBeach(zone: ZoneDef): void {
     const beach = zone.beach!;
     const beachY = seafloorHeight(zone, beach.beach.x, beach.beach.z);
+    const sandMap = this.quality === "low" ? this.lowMaps?.shell ?? this.sandMaps?.map : this.lookMaps?.shell ?? this.sandMaps?.map;
     const sandMat = this.quality === "low"
-      ? new THREE.MeshBasicMaterial({
-          map: this.lowMaps?.shell ?? this.sandMaps?.map,
-          color: 0xd2bc96,
-        })
-      : new THREE.MeshLambertMaterial({
-          map: this.lookMaps?.shell ?? this.sandMaps?.map,
-          color: 0xd2bc96,
-        });
+      ? new THREE.MeshBasicMaterial(sandMap ? { map: sandMap, color: 0xd2bc96 } : { color: 0xd2bc96 })
+      : new THREE.MeshLambertMaterial(sandMap ? { map: sandMap, color: 0xd2bc96 } : { color: 0xd2bc96 });
     const sand = new THREE.Mesh(new THREE.CircleGeometry(16, this.quality === "low" ? 20 : 36), sandMat);
     sand.rotation.x = -Math.PI / 2;
     sand.position.set(beach.beach.x, beachY - 0.02, beach.beach.z);
@@ -875,8 +938,12 @@ export class WorldEnvironment {
     const dock = new THREE.Mesh(
       new THREE.BoxGeometry(7.2, 0.42, 3.4),
       this.quality === "low"
-        ? new THREE.MeshBasicMaterial({ map: this.lowMaps?.rock ?? this.rockMaps?.map, color: 0x8a7358 })
-        : new THREE.MeshLambertMaterial({ map: this.rockMaps?.map, color: 0x6e5a42 }),
+        ? new THREE.MeshBasicMaterial(
+            (this.lowMaps?.rock ?? this.rockMaps?.map)
+              ? { map: this.lowMaps?.rock ?? this.rockMaps?.map, color: 0x8a7358 }
+              : { color: 0x8a7358 },
+          )
+        : new THREE.MeshLambertMaterial(this.rockMaps?.map ? { map: this.rockMaps.map, color: 0x6e5a42 } : { color: 0x6e5a42 }),
     );
     dock.position.set(beach.dock.x, Math.max(0.7, seafloorHeight(zone, beach.dock.x, beach.dock.z) + 0.28), beach.dock.z);
     dock.userData.landmarkId = `${beach.id}-dock`;
@@ -891,15 +958,23 @@ export class WorldEnvironment {
         const nest = new THREE.Mesh(
           new THREE.SphereGeometry(1.45, 12, 8),
           this.quality === "low"
-            ? new THREE.MeshBasicMaterial({ map: this.lowMaps?.shell ?? this.sandMaps?.map, color: 0xb89a72 })
-            : new THREE.MeshLambertMaterial({ map: this.lookMaps?.shell ?? this.sandMaps?.map, color: 0xb89a72 }),
+            ? new THREE.MeshBasicMaterial(
+                (this.lowMaps?.shell ?? this.sandMaps?.map)
+                  ? { map: this.lowMaps?.shell ?? this.sandMaps?.map, color: 0xb89a72 }
+                  : { color: 0xb89a72 },
+              )
+            : new THREE.MeshLambertMaterial(
+                (this.lookMaps?.shell ?? this.sandMaps?.map)
+                  ? { map: this.lookMaps?.shell ?? this.sandMaps?.map, color: 0xb89a72 }
+                  : { color: 0xb89a72 },
+              ),
         );
         nest.scale.set(1.55, 0.32, 1.3);
         nest.position.set(x, ground + 0.02, z);
         this.landmarks.add(nest);
         const eggMat = this.quality === "low"
-          ? new THREE.MeshBasicMaterial({ color: 0xf3e2bc, map: this.eggMap ?? undefined })
-          : new THREE.MeshLambertMaterial({ color: 0xf3e2bc, map: this.eggMap ?? undefined });
+          ? new THREE.MeshBasicMaterial(this.eggMap ? { color: 0xf3e2bc, map: this.eggMap } : { color: 0xf3e2bc })
+          : new THREE.MeshLambertMaterial(this.eggMap ? { color: 0xf3e2bc, map: this.eggMap } : { color: 0xf3e2bc });
         const egg = new THREE.Mesh(new THREE.SphereGeometry(1.85, this.quality === "low" ? 8 : 12, this.quality === "low" ? 6 : 9), eggMat);
         egg.scale.set(0.95, 1.12, 0.88);
         egg.position.set(x, ground + 0.42, z + 2.4);
@@ -922,7 +997,7 @@ export class WorldEnvironment {
     const anchor = zone.guildAnchor!;
     const base = new THREE.Mesh(
       new THREE.CylinderGeometry(1.7, 2.15, 0.7, 8),
-      new THREE.MeshLambertMaterial({ map: this.rockMaps?.map, color: 0x6a5a46 }),
+      new THREE.MeshLambertMaterial(this.rockMaps?.map ? { map: this.rockMaps.map, color: 0x6a5a46 } : { color: 0x6a5a46 }),
     );
     base.position.set(anchor.position.x, anchor.position.y - 2.1, anchor.position.z);
     this.landmarks.add(base);
@@ -1055,37 +1130,41 @@ export class WorldEnvironment {
     if (rock) {
       const map = scanMap ?? (this.quality === "low" ? this.lowMaps?.rock : this.rockMaps?.map) ?? null;
       if (this.quality === "low") {
-        return new THREE.MeshBasicMaterial({ color: 0xc4b090, map });
+        return new THREE.MeshBasicMaterial(map ? { color: 0xc4b090, map } : { color: 0xc4b090 });
       }
       if (this.quality === "high") {
-        return new THREE.MeshStandardMaterial({
+        const high: THREE.MeshStandardMaterialParameters = {
           color: scanMap ? 0xc8b49a : 0x8a7358,
-          map,
-          normalMap: scanMap ? null : this.rockMaps?.nor ?? null,
-          roughnessMap: scanMap ? null : this.rockMaps?.rough ?? null,
           roughness: 0.86,
           metalness: 0.04,
-        });
+        };
+        if (map) high.map = map;
+        if (!scanMap && this.rockMaps?.nor) high.normalMap = this.rockMaps.nor;
+        if (!scanMap && this.rockMaps?.rough) high.roughnessMap = this.rockMaps.rough;
+        return new THREE.MeshStandardMaterial(high);
       }
-      return new THREE.MeshLambertMaterial({
+      const lambert: THREE.MeshLambertMaterialParameters = {
         color: scanMap ? 0xc8b49a : 0x8a7358,
-        map: map ?? undefined,
-        normalMap: scanMap ? undefined : this.rockMaps?.nor,
-      });
+      };
+      if (map) lambert.map = map;
+      if (!scanMap && this.rockMaps?.nor) lambert.normalMap = this.rockMaps.nor;
+      return new THREE.MeshLambertMaterial(lambert);
     }
     if (key === "lambis_shell" || key === "reef_arch") {
-      return new THREE.MeshLambertMaterial({
-        color: 0xd2c0a0,
-        map: this.quality === "low" ? this.lowMaps?.shell : this.lookMaps?.shell,
-      });
+      const shellMap = this.quality === "low" ? this.lowMaps?.shell : this.lookMaps?.shell;
+      return new THREE.MeshLambertMaterial(shellMap ? { color: 0xd2c0a0, map: shellMap } : { color: 0xd2c0a0 });
     }
     if (key.includes("kelp") || key.includes("seagrass")) {
       if (this.quality === "low") {
-        return new THREE.MeshBasicMaterial({ vertexColors: true, map: this.lowMaps?.coral, color: 0xb7c48a });
+        return new THREE.MeshBasicMaterial(
+          this.lowMaps?.coral
+            ? { vertexColors: true, map: this.lowMaps.coral, color: 0xb7c48a }
+            : { vertexColors: true, color: 0xb7c48a },
+        );
       }
       return new THREE.MeshLambertMaterial({
         vertexColors: true,
-        map: this.lookMaps?.coral,
+        ...(this.lookMaps?.coral ? { map: this.lookMaps.coral } : {}),
         color: 0xb7c48a,
         emissive: 0x1a2410,
         emissiveIntensity: 0.12,
@@ -1095,14 +1174,14 @@ export class WorldEnvironment {
       if (this.quality === "low") {
         return new THREE.MeshBasicMaterial({
           vertexColors: true,
-          map: this.lowMaps?.coral,
+          ...(this.lowMaps?.coral ? { map: this.lowMaps.coral } : {}),
           color: 0xe0c4c8,
           side: THREE.DoubleSide,
         });
       }
       return new THREE.MeshLambertMaterial({
         vertexColors: true,
-        map: this.lookMaps?.coral,
+        ...(this.lookMaps?.coral ? { map: this.lookMaps.coral } : {}),
         color: 0xd8bcc0,
         transparent: true,
         opacity: 0.92,
@@ -1113,11 +1192,15 @@ export class WorldEnvironment {
     }
     if (key === "branch_coral") {
       if (this.quality === "low") {
-        return new THREE.MeshBasicMaterial({ vertexColors: true, map: this.lowMaps?.coral, color: 0xd8c0a8 });
+        return new THREE.MeshBasicMaterial(
+          this.lowMaps?.coral
+            ? { vertexColors: true, map: this.lowMaps.coral, color: 0xd8c0a8 }
+            : { vertexColors: true, color: 0xd8c0a8 },
+        );
       }
       return new THREE.MeshLambertMaterial({
         vertexColors: true,
-        map: this.lookMaps?.coral,
+        ...(this.lookMaps?.coral ? { map: this.lookMaps.coral } : {}),
         color: 0xd2b89c,
         emissive: 0x2a1810,
         emissiveIntensity: 0.05,
@@ -1127,27 +1210,28 @@ export class WorldEnvironment {
     if (this.quality === "low") {
       return new THREE.MeshBasicMaterial({
         vertexColors: true,
-        map: coralMap,
+        ...(coralMap ? { map: coralMap } : {}),
         color: 0xd8c8b4,
       });
     }
     if (this.quality === "high") {
-      return new THREE.MeshStandardMaterial({
+      const high: THREE.MeshStandardMaterialParameters = {
         vertexColors: true,
-        map: coralMap ?? null,
-        normalMap: this.lookMaps?.coralNor ?? null,
         normalScale: new THREE.Vector2(0.95, 0.95),
         color: 0xd4c4b0,
         roughness: 0.82,
         metalness: 0.02,
         emissive: 0x241810,
         emissiveIntensity: 0.04,
-      });
+      };
+      if (coralMap) high.map = coralMap;
+      if (this.lookMaps?.coralNor) high.normalMap = this.lookMaps.coralNor;
+      return new THREE.MeshStandardMaterial(high);
     }
     return new THREE.MeshLambertMaterial({
       vertexColors: true,
-      map: coralMap,
-      normalMap: this.lookMaps?.coralNor,
+      ...(coralMap ? { map: coralMap } : {}),
+      ...(this.lookMaps?.coralNor ? { normalMap: this.lookMaps.coralNor } : {}),
       color: 0xd4c4b0,
       emissive: 0x241810,
       emissiveIntensity: 0.03,
