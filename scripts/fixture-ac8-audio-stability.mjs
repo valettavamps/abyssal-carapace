@@ -176,6 +176,7 @@ async function run() {
       "--autoplay-policy=no-user-gesture-required",
       "--no-sandbox",
       "--remote-debugging-port=9224",
+      "--user-data-dir=/tmp/coratide-ac8-chrome",
       "--window-size=1440,900",
       `${clientBase}/?player=${playerId}`,
     ],

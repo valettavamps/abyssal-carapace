@@ -59,19 +59,29 @@ export function keepAtRangePoint(position: Vec3, target: Vec3, range: number): V
   };
 }
 
-/** Destiny-style orbit: advance a tangent goto point around the target at `range`. */
+/**
+ * 3D orbit: circle in a plane through the target.
+ * Horizontal offset uses XZ; leftover range becomes inclination so a carrier
+ * above or below the target still orbits at roughly `range` in 3D, ending
+ * near the target's depth as the orbit settles.
+ */
 export function orbitPoint(position: Vec3, target: Vec3, range: number, speed: number, sign: 1 | -1, dt = 1): Vec3 {
   const dx = position.x - target.x;
+  const dy = position.y - target.y;
   const dz = position.z - target.z;
-  const radial = Math.hypot(dx, dz) || 1;
+  const horiz = Math.hypot(dx, dz) || 1;
   const angle = Math.atan2(dz, dx);
   const omega = (speed / Math.max(range, 1)) * dt * sign;
   const nextAngle = angle + omega;
-  const blended = radial * 0.35 + range * 0.65;
+  const orbitRange = Math.max(range, 1);
+  const blendedHoriz = horiz * 0.35 + orbitRange * 0.65;
+  const settledY = target.y + dy * 0.35;
+  const remaining = Math.sqrt(Math.max(0, orbitRange * orbitRange - Math.min(orbitRange * orbitRange, blendedHoriz * blendedHoriz)));
+  const inclinedY = target.y + Math.sign(dy || 1) * remaining * 0.35;
   return {
-    x: target.x + Math.cos(nextAngle) * blended,
-    y: target.y,
-    z: target.z + Math.sin(nextAngle) * blended,
+    x: target.x + Math.cos(nextAngle) * blendedHoriz,
+    y: settledY * 0.65 + inclinedY * 0.35,
+    z: target.z + Math.sin(nextAngle) * blendedHoriz,
   };
 }
 

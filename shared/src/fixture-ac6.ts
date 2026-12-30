@@ -10,6 +10,7 @@ import { maxHullFor, maxShieldFor, REPAIR_BILL, STANDARD_VOLLEY, SHIELD_GATE_CAP
 import { miningRate } from "./mining.js";
 import { trainingDurationMs } from "./skills.js";
 import { harvestBonusFor, OUTPOST_HARVEST_BONUS } from "./outpost.js";
+import { coralNodePosition } from "./depth.js";
 import { currentGate, findCurrent, travelTicks, zoneById } from "./world.js";
 import { validateClientPacket } from "./validate.js";
 import {
@@ -201,6 +202,7 @@ function runCarrierScript(playerId: string, now0: number, skinned: boolean) {
   now += extras.trainingDurationMs + 25;
   ({ player, world } = tick(player, world, now));
 
+  player = { ...player, position: { ...coralNodePosition(zoneById(player.zoneId)) } };
   ({ player, world } = act(player, world, { type: "launchDrone", role: "miner" }, now));
   ({ player, world } = act(player, world, { type: "assignMiner" }, now));
   now += 4000;

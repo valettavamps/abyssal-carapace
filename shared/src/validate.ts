@@ -3,7 +3,8 @@ import { parseCosmeticSkinPayload } from "./cosmetics.js";
 import { toGameplayStats } from "./gameplay.js";
 import { currentLevel } from "./skills.js";
 import { DRONE_ROLES, type GameAction, type PlayerState } from "./types.js";
-import { distance } from "./world.js";
+import { insideDepthBand, isFiniteVec3 } from "./depth.js";
+import { distance, zoneById } from "./world.js";
 
 export interface PacketReject {
   ok: false;
@@ -16,6 +17,7 @@ export interface PacketReject {
     | "out_of_order_seq"
     | "unowned_drone"
     | "invalid_packet"
+    | "out_of_band"
     | "smuggled_skin_stats"
     | "invalid_skin";
 }
@@ -53,12 +55,17 @@ export function validateClientPacket(
 
   if (action.type === "setPosition") {
     if (!action.position) return reject("invalid_packet", "position required");
+    if (!isFiniteVec3(action.position)) return reject("invalid_packet", "position must be finite");
     if (player.nav.mode === "jumping") return { ok: true };
+    const zone = zoneById(player.zoneId);
+    if (!insideDepthBand(zone, action.position)) {
+      return reject("out_of_band", "Position is outside the zone depth band");
+    }
     const elapsedSec = Math.max(0.25, (now - (player.updatedAt || now)) / 1000);
     const allowed = carrierSpeed(toGameplayStats(player));
     const maxDist = allowed * elapsedSec + SPEED_SLACK;
     const dist = distance(player.position, action.position);
-    if (dist > maxDist) {
+    if (!Number.isFinite(dist) || dist > maxDist) {
       return reject("speed_hack", `Speed hack rejected (${dist.toFixed(1)} > ${maxDist.toFixed(1)})`);
     }
   }

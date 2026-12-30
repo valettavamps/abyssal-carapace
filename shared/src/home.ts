@@ -1,4 +1,4 @@
-import { HOME_BEACH_ID } from "./world.js";
+import { HOME_BEACH_ID, HOME_ZONE_ID, zoneById } from "./world.js";
 
 export interface EggSlot {
   index: number;
@@ -17,9 +17,10 @@ export function defaultEggSlots(): EggSlot[] {
 }
 
 export function homeRespawnPoint() {
+  const beach = zoneById(HOME_ZONE_ID).beach;
   return {
     beachId: HOME_BEACH_ID,
-    zoneId: "home-reef",
-    position: { x: 0, y: 1.8, z: -34 },
+    zoneId: HOME_ZONE_ID,
+    position: beach ? { ...beach.beach } : { x: 0, y: 1.8, z: -34 },
   };
 }

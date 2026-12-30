@@ -130,7 +130,11 @@ export function runAc3Fixture(now0 = 1_000_000): Ac3FixtureResult {
     world = stepped.world;
   }
   const mateArrived =
-    Math.hypot(mate.position.x - guildBm.position.x, mate.position.z - guildBm.position.z) <= 10;
+    Math.hypot(
+      mate.position.x - guildBm.position.x,
+      mate.position.y - guildBm.position.y,
+      mate.position.z - guildBm.position.z,
+    ) <= 10;
 
   let shallows = createPlayer("fixture-shallows", now0);
   let agg = applyWorldAction(shallows, world, { type: "aggress" }, now0);

@@ -14,6 +14,8 @@ export * from "./glow.js";
 export * from "./cosmetics.js";
 export * from "./gameplay.js";
 export * from "./world.js";
+export * from "./depth.js";
+export * from "./drones.js";
 export * from "./navigation.js";
 export * from "./exploration.js";
 export * from "./guild.js";

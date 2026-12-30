@@ -1,3 +1,15 @@
+import {
+  ZONE_XZ_LIMIT,
+  clampYToBand,
+  coralNodePosition,
+  gateDepthY,
+  midDepthY,
+  migratePosition,
+  nearSeabedY,
+  nearSurfaceY,
+  resolveColliders,
+} from "./depth.js";
+
 export type SecurityTier = "high" | "low" | "null";
 export type SecurityBand = "sunlit_shallows" | "twilight_dropoff" | "abyssal_dark_water";
 export type LandmarkKind =
@@ -375,7 +387,31 @@ export function landmarksForZone(zoneId: string): LandmarkDef[] {
       zoneId,
       kind: "reef_gap",
       name: "Barrier Reef Gap",
-      position: { x: 0, y: 3.2, z: 28 },
+      position: { x: 0, y: nearSurfaceY(zone, 0, 28), z: 28 },
+      known: true,
+    });
+    landmarks.push({
+      id: "home-reef-west",
+      zoneId,
+      kind: "reef_gap",
+      name: "West Reef Passage",
+      position: { x: -38, y: nearSurfaceY(zone, -38, -20), z: -20 },
+      known: true,
+    });
+    landmarks.push({
+      id: "home-reef-northwest",
+      zoneId,
+      kind: "reef_gap",
+      name: "Northwest Reef Passage",
+      position: { x: -38, y: nearSurfaceY(zone, -38, 22), z: 22 },
+      known: true,
+    });
+    landmarks.push({
+      id: "home-reef-north",
+      zoneId,
+      kind: "reef_gap",
+      name: "North Gap Approach",
+      position: { x: 0, y: nearSurfaceY(zone, 0, 36), z: 36 },
       known: true,
     });
   }
@@ -415,7 +451,7 @@ export function landmarksForZone(zoneId: string): LandmarkDef[] {
     zoneId,
     kind: "coral_reef",
     name: `${zone.name} Coral Reef`,
-    position: { x: 10, y: 2.4, z: -4 },
+    position: coralNodePosition(zone),
     known: true,
   });
   landmarks.push({
@@ -423,7 +459,7 @@ export function landmarksForZone(zoneId: string): LandmarkDef[] {
     zoneId,
     kind: "hunting_ground",
     name: `${zone.name} Hunting Ground`,
-    position: { x: -12, y: 3.0, z: 12 },
+    position: { x: -12, y: midDepthY(zone, -12, 12), z: 12 },
     known: true,
   });
   return landmarks;
@@ -496,6 +532,8 @@ export function inReefGap(zone: ZoneDef, position: Vec3): boolean {
   if (!zone.lagoon) return false;
   const dx = position.x - zone.lagoon.center.x;
   const dz = position.z - zone.lagoon.center.z;
+  const radius = Math.hypot(dx, dz);
+  if (radius < zone.lagoon.radius - 5) return false;
   const angle = Math.atan2(dx, dz);
   let delta = angle - zone.lagoon.gapAngle;
   while (delta > Math.PI) delta -= Math.PI * 2;
@@ -504,23 +542,75 @@ export function inReefGap(zone: ZoneDef, position: Vec3): boolean {
 }
 
 export function clampToZone(zone: ZoneDef, position: Vec3, previous: Vec3): Vec3 {
-  const next = {
-    x: clamp(position.x, -42, 42),
-    y: clamp(position.y, 1.2, 16),
-    z: clamp(position.z, -42, 42),
-  };
+  const bounded = migratePosition(zone, position, previous);
+  const resolved = resolveColliders(zone, bounded, previous);
+  const next = clampYToBand(zone, {
+    x: Math.max(-ZONE_XZ_LIMIT, Math.min(ZONE_XZ_LIMIT, resolved.x)),
+    y: resolved.y,
+    z: Math.max(-ZONE_XZ_LIMIT, Math.min(ZONE_XZ_LIMIT, resolved.z)),
+  });
   if (!zone.lagoon) return next;
   const wasInside = insideLagoon(zone, previous);
   const nowInside = insideLagoon(zone, next);
-  if (wasInside && !nowInside && !inReefGap(zone, next) && !inReefGap(zone, previous)) {
+  if (wasInside !== nowInside && !inReefGap(zone, next) && !inReefGap(zone, previous)) {
     return previous;
   }
   return next;
 }
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
+function hydrateZoneDepths(): void {
+  for (const zone of ZONES) {
+    zone.spawn = {
+      x: zone.spawn.x,
+      y: nearSurfaceY(zone, zone.spawn.x, zone.spawn.z),
+      z: zone.spawn.z,
+    };
+    if (zone.beach) {
+      zone.beach.beach = {
+        ...zone.beach.beach,
+        y: nearSeabedY(zone, zone.beach.beach.x, zone.beach.beach.z, 0.8),
+      };
+      zone.beach.dock = {
+        ...zone.beach.dock,
+        y: nearSeabedY(zone, zone.beach.dock.x, zone.beach.dock.z, 1.6),
+      };
+      zone.beach.arch = {
+        ...zone.beach.arch,
+        y: nearSeabedY(zone, zone.beach.arch.x, zone.beach.arch.z, 2.2),
+      };
+      zone.beach.runwayStart = {
+        ...zone.beach.runwayStart,
+        y: nearSurfaceY(zone, zone.beach.runwayStart.x, zone.beach.runwayStart.z),
+      };
+    }
+    if (zone.buoyStation) {
+      zone.buoyStation.position = {
+        ...zone.buoyStation.position,
+        y: nearSurfaceY(zone, zone.buoyStation.position.x, zone.buoyStation.position.z),
+      };
+    }
+    if (zone.guildAnchor) {
+      zone.guildAnchor.position = {
+        ...zone.guildAnchor.position,
+        y: midDepthY(zone, zone.guildAnchor.position.x, zone.guildAnchor.position.z),
+      };
+    }
+  }
+  for (const currentDef of CURRENTS) {
+    const fromZone = zoneById(currentDef.fromZoneId);
+    const toZone = zoneById(currentDef.toZoneId);
+    currentDef.fromGate = {
+      ...currentDef.fromGate,
+      y: gateDepthY(fromZone, currentDef.fromGate.x, currentDef.fromGate.z),
+    };
+    currentDef.toGate = {
+      ...currentDef.toGate,
+      y: gateDepthY(toZone, currentDef.toGate.x, currentDef.toGate.z),
+    };
+  }
 }
+
+hydrateZoneDepths();
 
 export function travelTicks(length: number, speed: number): number {
   return Math.max(1, Math.ceil(length / Math.max(0.1, speed)));

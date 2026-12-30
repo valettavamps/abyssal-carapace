@@ -118,6 +118,7 @@ export interface DroneState {
   status: DroneStatus;
   assignedPilotId: string | null;
   glow: import("./glow.js").DroneGlow;
+  position?: { x: number; y: number; z: number };
 }
 
 export interface MiningState {
@@ -146,6 +147,10 @@ export interface PlayerState {
   drones: Record<DroneRole, DroneState>;
   mining: MiningState;
   position: { x: number; y: number; z: number };
+  velocity: { x: number; y: number; z: number };
+  yaw: number;
+  pitch: number;
+  depthVersion: number;
   zoneId: string;
   nav: import("./navigation.js").NavState;
   lastNavTickAt: number;

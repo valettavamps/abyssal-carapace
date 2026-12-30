@@ -38,6 +38,8 @@ import type {
   SkillTreeId,
   SunkenManual,
 } from "./types.js";
+import { DEPTH_VERSION, migratePosition } from "./depth.js";
+import { launchDronePosition, normalizeDrone, tickDrones } from "./drones.js";
 import { defaultDroneGlow, resolveDroneGlow } from "./glow.js";
 import { DRONE_ROLES, SKILL_TREES } from "./types.js";
 import {
@@ -110,11 +112,17 @@ import {
 } from "./combat.js";
 
 export function createPlayer(playerId: string, now: number): PlayerState {
+  const home = zoneById(HOME_ZONE_ID);
   const drones = {} as PlayerState["drones"];
   for (const role of DRONE_ROLES) {
-    drones[role] = { role, status: "docked", assignedPilotId: null, glow: defaultDroneGlow(role) };
+    drones[role] = {
+      role,
+      status: "docked",
+      assignedPilotId: null,
+      glow: defaultDroneGlow(role),
+      position: { ...home.spawn },
+    };
   }
-  const home = zoneById(HOME_ZONE_ID);
   return {
     playerId,
     createdAt: now,
@@ -128,6 +136,10 @@ export function createPlayer(playerId: string, now: number): PlayerState {
     drones,
     mining: emptyMining(now),
     position: { ...home.spawn },
+    velocity: { x: 0, y: 0, z: 0 },
+    yaw: 0,
+    pitch: 0,
+    depthVersion: DEPTH_VERSION,
     zoneId: HOME_ZONE_ID,
     nav: idleNav(),
     lastNavTickAt: now,
@@ -146,21 +158,38 @@ export function createPlayer(playerId: string, now: number): PlayerState {
 
 export function normalizePlayer(state: PlayerState, now: number): PlayerState {
   const base = createPlayer(state.playerId, state.createdAt || now);
+  const zoneId = state.zoneId ?? HOME_ZONE_ID;
+  const zone = zoneById(zoneId);
+  const position = migratePosition(zone, state.position, base.position);
+  const drones = { ...base.drones, ...state.drones };
+  for (const role of DRONE_ROLES) {
+    drones[role] = normalizeDrone(drones[role] ?? base.drones[role], position, zoneId);
+  }
   return {
     ...base,
     ...state,
-    position: state.position ?? base.position,
-    zoneId: state.zoneId ?? HOME_ZONE_ID,
+    position,
+    velocity: state.velocity ?? { x: 0, y: 0, z: 0 },
+    yaw: Number.isFinite(state.yaw) ? state.yaw : 0,
+    pitch: Number.isFinite(state.pitch) ? state.pitch : 0,
+    depthVersion: DEPTH_VERSION,
+    zoneId,
+    drones,
     nav: state.nav ?? idleNav(),
     lastNavTickAt: state.lastNavTickAt ?? now,
     discoveredAnomalyIds: state.discoveredAnomalyIds ?? [],
-    personalBookmarks: state.personalBookmarks ?? [],
+    personalBookmarks: (state.personalBookmarks ?? []).map((bookmark) => ({
+      ...bookmark,
+      position: migratePosition(zoneById(bookmark.zoneId || zoneId), bookmark.position, position),
+    })),
     guildId: state.guildId ?? null,
     docked: state.docked ?? false,
     dockedAt: state.dockedAt ?? null,
     eggSlots: state.eggSlots ?? defaultEggSlots(),
     aggression: state.aggression ?? null,
-    lastFastTravelHome: state.lastFastTravelHome ?? null,
+    lastFastTravelHome: state.lastFastTravelHome
+      ? migratePosition(zoneById(HOME_ZONE_ID), state.lastFastTravelHome, base.position)
+      : null,
     combat: state.combat ?? defaultCombatState(state),
     cosmetics: normalizeCosmetics(state.cosmetics),
     hatchery: migrateHatchery(state.hatchery ?? base.hatchery),
@@ -179,15 +208,16 @@ export function tickPlayer(state: PlayerState, now: number, world: WorldSocialSt
   for (const role of DRONE_ROLES) {
     drones[role] = { ...drones[role], glow: resolveDroneGlow(drones[role].glow) };
   }
-  next = { ...next, drones, skills: advanceSkillQueue(next.skills, now), updatedAt: now };
+  next = tickDrones({ ...next, drones, skills: advanceSkillQueue(next.skills, now), updatedAt: now }, now);
 
-  const ticks = elapsedTicks(next.lastNavTickAt, now);
+  const ticks = Math.min(180, elapsedTicks(next.lastNavTickAt, now));
   let social = normalizeWorld(world);
   for (let i = 0; i < ticks; i++) {
     const stepped = applyOneTick(next, social, next.lastNavTickAt + TICK_MS);
     next = stepped.player;
     social = stepped.world;
   }
+  if (ticks === 180) next = { ...next, lastNavTickAt: now };
   social = mergeCombat(social, upsertPlayerCombatant(social, next, now));
   social = { ...social, ...upsertOutpostCombatants({ ...social, outposts: social.outposts }, now) };
   social = mergeCombat(social, tickCombatWorld(social, now));
@@ -245,12 +275,21 @@ function applyOneTick(state: PlayerState, world: WorldSocialState, now: number):
     const speed = deriveStats(toGameplayStats(next), miningRate(toGameplayStats(next))).speed;
     const moved = applyNavTick(next.position, next.nav, speed);
     const zone = zoneById(next.zoneId);
+    const position = clampToZone(zone, moved.position, next.position);
     next = {
       ...next,
-      position: clampToZone(zone, moved.position, next.position),
+      position,
+      velocity: {
+        x: position.x - next.position.x,
+        y: position.y - next.position.y,
+        z: position.z - next.position.z,
+      },
+      yaw: Math.atan2(position.x - next.position.x, position.z - next.position.z),
+      pitch: Math.atan2(position.y - next.position.y, Math.hypot(position.x - next.position.x, position.z - next.position.z) || 1e-6),
       nav: moved.nav,
     };
   }
+  next = tickDrones(next, now);
   const warden = resolveWarden(next.aggression, now, next.playerId);
   next = { ...next, aggression: warden.aggression };
   if (warden.event) social = { ...social, wardenLog: [...social.wardenLog, warden.event] };
@@ -419,7 +458,14 @@ export function applyWorldAction(
       if (activeDroneCount(next) >= cap) throw new Error(`Active drone wing is full (${cap})`);
       next = {
         ...next,
-        drones: { ...next.drones, [role]: { ...drone, status: role === "miner" ? "patrol" : "orbit" } },
+        drones: {
+          ...next.drones,
+          [role]: {
+            ...drone,
+            status: role === "miner" ? "patrol" : "orbit",
+            position: launchDronePosition(next.position, role),
+          },
+        },
       };
       social = mergeCombat(social, upsertPlayerCombatant(social, next, now));
       return { player: next, world: social };
@@ -462,10 +508,21 @@ export function applyWorldAction(
         return { player: next, world: social };
       }
       const zone = zoneById(next.zoneId);
+      const position = clampToZone(zone, action.position, next.position);
       return {
         player: {
           ...next,
-          position: clampToZone(zone, action.position, next.position),
+          position,
+          velocity: {
+            x: position.x - next.position.x,
+            y: position.y - next.position.y,
+            z: position.z - next.position.z,
+          },
+          yaw: Math.atan2(position.x - next.position.x, position.z - next.position.z),
+          pitch: Math.atan2(
+            position.y - next.position.y,
+            Math.hypot(position.x - next.position.x, position.z - next.position.z) || 1e-6,
+          ),
           nav: next.nav.mode === "idle" ? idleNav() : next.nav,
         },
         world: social,
@@ -536,7 +593,7 @@ export function applyWorldAction(
     }
     case "sweep": {
       const launched = next.drones.scanner.status !== "docked";
-      const revealed = sweepAnomalies(next.zoneId, launched, pilotEffectsFor(next).scanRange);
+      const revealed = sweepAnomalies(next.zoneId, launched, pilotEffectsFor(next).scanRange, next.position);
       const discovered = Array.from(new Set([...next.discoveredAnomalyIds, ...revealed]));
       let granted = { ...next, discoveredAnomalyIds: discovered };
       for (const anomalyId of revealed) {

@@ -1,3 +1,6 @@
+import { DEPTH_VERSION, migratePosition } from "./depth.js";
+import { zoneById } from "./world.js";
+
 export interface GuildChatMessage {
   id: string;
   guildId: string;
@@ -26,6 +29,7 @@ export interface WorldSocialState {
   combatTick: number;
   outposts: import("./outpost.js").OutpostStation[];
   clock: import("./outpost.js").WorldClock | null;
+  depthVersion: number;
 }
 
 export interface WardenEvent {
@@ -52,6 +56,7 @@ export function emptyWorldSocial(): WorldSocialState {
     combatTick: 0,
     outposts: [],
     clock: null,
+    depthVersion: DEPTH_VERSION,
   };
 }
 
@@ -67,15 +72,33 @@ export function normalizeWorld(state: WorldSocialState | null | undefined): Worl
       inviteIds: guild.inviteIds ?? [],
       chat: guild.chat ?? [],
     })),
-    guildBookmarks: state.guildBookmarks ?? [],
+    guildBookmarks: (state.guildBookmarks ?? []).map((bookmark) => ({
+      ...bookmark,
+      position: migratePosition(zoneById(bookmark.zoneId), bookmark.position, bookmark.position),
+    })),
     wardenLog: state.wardenLog ?? [],
-    combatants: state.combatants ?? {},
+    combatants: Object.fromEntries(
+      Object.entries(state.combatants ?? {}).map(([id, combatant]) => [
+        id,
+        {
+          ...combatant,
+          position: migratePosition(zoneById(combatant.zoneId), combatant.position, combatant.position),
+        },
+      ]),
+    ),
     combatLog: state.combatLog ?? [],
-    wrecks: state.wrecks ?? [],
+    wrecks: (state.wrecks ?? []).map((wreck) => ({
+      ...wreck,
+      position: migratePosition(zoneById(wreck.zoneId), wreck.position, wreck.position),
+    })),
     lastCombatTickAt: state.lastCombatTickAt ?? 0,
     combatTick: state.combatTick ?? 0,
-    outposts: state.outposts ?? [],
+    outposts: (state.outposts ?? []).map((outpost) => ({
+      ...outpost,
+      position: migratePosition(zoneById(outpost.zoneId), outpost.position, outpost.position),
+    })),
     clock: state.clock ?? null,
+    depthVersion: DEPTH_VERSION,
   };
 }
 

@@ -50,7 +50,7 @@ async function travelAbyss(playerId: string) {
   await must(playerId, { type: "jumpCurrent", toZoneId: "abyss-trench" });
   await must(playerId, { type: "tick", ticks: 28 });
   await must(playerId, { type: "approach", targetId: "anchor-trench" });
-  await must(playerId, { type: "tick", ticks: 16 });
+  await must(playerId, { type: "tick", ticks: 28 });
   return (await api(`/api/player/${playerId}/state`)).body as PlayerSnapshot;
 }
 

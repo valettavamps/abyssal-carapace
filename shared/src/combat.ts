@@ -2,6 +2,8 @@ import { currentLevel } from "./skills.js";
 import { toGameplayStats, type GameplayStatView } from "./gameplay.js";
 import { nerveDamageMul, pilotEffectsFromView, temperAccuracyMul, temperDamageMul } from "./pilot-effects.js";
 import { DRONE_ROLES, type BaySlot, type DroneRole, type PlayerState } from "./types.js";
+import { EWAR_JAM_RANGE, GUARD_INTERCEPT_RANGE, midDepthY } from "./depth.js";
+import { dronePositionOf } from "./drones.js";
 import { HOME_ZONE_ID, TICK_MS, distance, zoneById, type Vec3 } from "./world.js";
 import { homeRespawnPoint } from "./home.js";
 import { isOutpostVulnerable } from "./vulnerability.js";
@@ -82,6 +84,9 @@ export interface Combatant {
   nerve: number;
   temper: number;
   droneSpeedMul: number;
+  guardPosition: Vec3 | null;
+  ewarUp: boolean;
+  ewarPosition: Vec3 | null;
 }
 
 export interface LootWreck {
@@ -206,7 +211,7 @@ export function ensureNpc(world: CombatWorld, zoneId: string): CombatWorld {
   const id = npcIdForZone(zoneId);
   if (world.combatants[id] && world.combatants[id]!.hull > 0) return world;
   const zone = zoneById(zoneId);
-  const hunt = { x: -12, y: 3.0, z: 12 };
+  const hunt = { x: -12, y: midDepthY(zone, -12, 12), z: 12 };
   return {
     ...world,
     combatants: {
@@ -238,6 +243,9 @@ export function ensureNpc(world: CombatWorld, zoneId: string): CombatWorld {
         nerve: 5,
         temper: 5,
         droneSpeedMul: 1,
+        guardPosition: null,
+        ewarUp: false,
+        ewarPosition: null,
       },
     },
   };
@@ -258,6 +266,7 @@ export function emptyCombatWorld(now = 0): CombatWorld {
 export function upsertPlayerCombatant(world: CombatWorld, player: PlayerState, now = 0): CombatWorld {
   const combat = player.combat ?? defaultCombatState(player);
   const guardLaunched = player.drones.guard.status !== "docked" && !combat.cracked && !combat.awaitingChoice;
+  const ewarLaunched = player.drones.ewar.status !== "docked" && !combat.cracked && !combat.awaitingChoice;
   const existing = world.combatants[player.playerId];
   if (existing?.cracked && !combat.cracked && player.zoneId !== HOME_ZONE_ID) {
     return {
@@ -299,6 +308,9 @@ export function upsertPlayerCombatant(world: CombatWorld, player: PlayerState, n
     nerve: effects.nerve,
     temper: effects.temper,
     droneSpeedMul: effects.droneSpeedMul,
+    guardPosition: guardLaunched ? dronePositionOf(player, "guard") : null,
+    ewarUp: ewarLaunched,
+    ewarPosition: ewarLaunched ? dronePositionOf(player, "ewar") : null,
   };
   return { ...world, combatants: { ...world.combatants, [player.playerId]: next } };
 }
@@ -432,13 +444,14 @@ export function applyCombatCommand(
 
 export function tickCombatWorld(world: CombatWorld, now: number): CombatWorld {
   let next = world;
-  const elapsed = Math.max(0, Math.floor((now - (world.lastCombatTickAt || now)) / TICK_MS));
+  const elapsed = Math.min(180, Math.max(0, Math.floor((now - (world.lastCombatTickAt || now)) / TICK_MS)));
   if (!world.lastCombatTickAt) {
     return { ...world, lastCombatTickAt: now };
   }
   for (let i = 0; i < elapsed; i++) {
     next = applyCombatTick(next, (world.lastCombatTickAt || now) + (i + 1) * TICK_MS);
   }
+  if (elapsed === 180) next = { ...next, lastCombatTickAt: now };
   return next;
 }
 
@@ -466,7 +479,11 @@ function resolveVolley(world: CombatWorld, attackerId: string, volley: "standard
 
   const nerveMul = nerveDamageMul(attacker.nerve ?? 5, attacker.hull, attacker.maxHull);
   const rawBase = volley === "heavy" ? HEAVY_VOLLEY : STANDARD_VOLLEY + (attacker.kind === "player" ? 8 : 0);
-  const raw = Math.round(rawBase * (attacker.damageMul ?? 1) * (attacker.accuracyMul ?? 1) * nerveMul * (1 - (target.dodge ?? 0)) * 1000) / 1000;
+  const ewarJammed =
+    Boolean(attacker.ewarUp && attacker.ewarPosition) &&
+    distance(attacker.ewarPosition ?? attacker.position, target.position) <= EWAR_JAM_RANGE;
+  const jamMul = ewarJammed ? 0.72 : 1;
+  const raw = Math.round(rawBase * (attacker.damageMul ?? 1) * (attacker.accuracyMul ?? 1) * jamMul * nerveMul * (1 - (target.dodge ?? 0)) * 1000) / 1000;
   let next = pushLog(world, now, {
     kind: "fire",
     attackerId,
@@ -509,7 +526,10 @@ function resolveVolley(world: CombatWorld, attackerId: string, volley: "standard
 
   let remaining = raw;
   let defender = { ...target };
-  const screenWasUp = defender.kind === "player" && droneScreenUp(defender);
+  const guardInRange =
+    Boolean(defender.guardPosition) &&
+    distance(defender.guardPosition ?? defender.position, defender.position) <= GUARD_INTERCEPT_RANGE;
+  const screenWasUp = defender.kind === "player" && droneScreenUp(defender) && guardInRange;
   if (screenWasUp) {
     const absorbed = Math.min(defender.guardHp, remaining);
     defender.guardHp = round3(defender.guardHp - absorbed);
@@ -757,7 +777,7 @@ export function hatchBackupShell(player: PlayerState, now: number): PlayerState 
     drones: restoreDockedDrones(player),
     docked: false,
     dockedAt: null,
-    position: { x: 0, y: 3.2, z: -8 },
+    position: { ...zoneById(HOME_ZONE_ID).beach!.runwayStart },
     combat: {
       ...combat,
       hull: maxHull,
@@ -792,12 +812,14 @@ export function syncPlayerFromCombatant(player: PlayerState, world: CombatWorld)
 }
 
 export function nearbyCombatants(world: CombatWorld, player: PlayerState, now = 0): Combatant[] {
-  return Object.values(world.combatants).filter((entry) => {
-    if (entry.zoneId !== player.zoneId || entry.id === player.playerId || entry.hull <= 0) return false;
-    if (entry.kind === "npc" || entry.kind === "outpost") return true;
-    if (!now || !entry.seenAt) return true;
-    return now - entry.seenAt <= 120_000;
-  });
+  return Object.values(world.combatants)
+    .filter((entry) => {
+      if (entry.zoneId !== player.zoneId || entry.id === player.playerId || entry.hull <= 0) return false;
+      if (entry.kind === "npc" || entry.kind === "outpost") return true;
+      if (!now || !entry.seenAt) return true;
+      return now - entry.seenAt <= 120_000;
+    })
+    .sort((a, b) => distance(a.position, player.position) - distance(b.position, player.position));
 }
 
 function defaultFittedBays(): BaySlot[] {
