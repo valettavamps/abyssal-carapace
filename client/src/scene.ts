@@ -637,7 +637,7 @@ export class UnderwaterScene {
   private cacheMaterials(root: THREE.Object3D): void {
     root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
-      if (!mesh.isMesh || mesh.userData.biolume) return;
+      if (!mesh.isMesh || mesh.userData.biolume || mesh.userData.skinOverlay) return;
       const source = mesh.material as THREE.MeshStandardMaterial;
       const cached = mesh.userData.pbr as PbrSource | undefined;
       if (cached?.map || cached?.color) return;
@@ -668,7 +668,7 @@ export class UnderwaterScene {
   private prepareMaterials(root: THREE.Object3D, drone: boolean): void {
     root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
-      if (!mesh.isMesh || mesh.userData.biolume) return;
+      if (!mesh.isMesh || mesh.userData.biolume || mesh.userData.skinOverlay) return;
       mesh.castShadow = this.preset.shadows;
       mesh.receiveShadow = true;
       if (drone) mesh.userData.drone = true;
@@ -681,13 +681,7 @@ export class UnderwaterScene {
         texture.anisotropy = this.quality === "low" ? 1 : this.maxAnisotropy;
         texture.needsUpdate = true;
       }
-      const params = {
-        map: source.map,
-        normalMap: this.quality === "low" ? null : source.normalMap,
-        roughnessMap: source.roughnessMap,
-        metalnessMap: source.metalnessMap,
-        aoMap: source.aoMap,
-        emissiveMap: source.emissiveMap,
+      const params: THREE.MeshStandardMaterialParameters = {
         emissive: source.emissive,
         color: source.color,
         metalness: THREE.MathUtils.clamp(source.metalness * 0.55, 0.06, 0.48),
@@ -695,12 +689,15 @@ export class UnderwaterScene {
         envMapIntensity: drone ? 0.48 : 0.58,
         normalScale: new THREE.Vector2(1, 1),
       };
+      if (source.map) params.map = source.map;
+      if (this.quality !== "low" && source.normalMap) params.normalMap = source.normalMap;
+      if (source.roughnessMap) params.roughnessMap = source.roughnessMap;
+      if (source.metalnessMap) params.metalnessMap = source.metalnessMap;
+      if (source.aoMap) params.aoMap = source.aoMap;
+      if (source.emissiveMap) params.emissiveMap = source.emissiveMap;
       const previous = mesh.material;
       const material = this.quality === "low"
-        ? new THREE.MeshBasicMaterial({
-            map: source.map,
-            color: source.color,
-          })
+        ? new THREE.MeshBasicMaterial(source.map ? { map: source.map, color: source.color } : { color: source.color })
         : this.preset.clearcoat
           ? new THREE.MeshPhysicalMaterial({ ...params, clearcoat: 0.48, clearcoatRoughness: 0.18 })
           : new THREE.MeshStandardMaterial(params);
@@ -839,27 +836,27 @@ export class UnderwaterScene {
     if (this.compareLock) return;
     const carapace = loadout?.carapace?.color ?? "";
     if (this.carrierVisual) {
-      this.tintObject(this.carrierVisual, carapace || null);
+      this.tintObject(this.carrierVisual, carapace || null, 0.58);
       this.appliedCarapaceSkin = carapace;
     }
     const bayColor = loadout?.droneBay?.color ?? null;
     for (const hatch of this.bayHatches) {
-      if (!hatch.visible) continue;
       const material = hatch.material as THREE.MeshLambertMaterial;
       if (!hatch.userData.baseColor) hatch.userData.baseColor = material.color.clone();
       if (bayColor) {
         material.color.set(bayColor);
         material.emissive.set(bayColor);
-        material.emissiveIntensity = 0.35;
+        material.emissiveIntensity = 0.85;
       } else {
         material.color.copy(hatch.userData.baseColor as THREE.Color);
         material.emissive.set(0x12343c);
         material.emissiveIntensity = 0.18;
       }
+      this.syncSkinOverlay(hatch, "bay-skin-ring", bayColor, 0.48, 0.045);
     }
     const droneColor = loadout?.drone?.color ?? null;
     for (const drone of this.drones) {
-      this.tintObject(drone.root, droneColor);
+      this.tintObject(drone.root, droneColor, 0.62);
       if (droneColor) {
         drone.glowColor.set(droneColor);
         drone.root.traverse((obj) => {
@@ -867,39 +864,96 @@ export class UnderwaterScene {
           if (mesh.userData.biolume && mesh.material instanceof THREE.MeshBasicMaterial) {
             mesh.material.color.copy(drone.glowColor);
             mesh.visible = true;
-            mesh.scale.setScalar(3.2);
+            mesh.scale.setScalar(3.6);
           }
         });
       }
+      this.syncSkinOverlay(drone.root, "drone-skin-ring", droneColor, 0.52, 0.04);
     }
     const podColor = loadout?.cargoPod?.color ?? null;
     for (const pod of this.pods) {
-      if (pod.visible) this.tintObject(pod, podColor);
+      this.tintObject(pod, pod.visible ? podColor : null, 0.85);
+      if (pod.visible && podColor) {
+        pod.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh || mesh.userData.skinOverlay || mesh.userData.biolume) return;
+          const material = mesh.material as THREE.MeshBasicMaterial | THREE.MeshStandardMaterial;
+          if (!material?.color) return;
+          if (!mesh.userData.baseMap && "map" in material) mesh.userData.baseMap = material.map ?? null;
+          material.color.set(podColor);
+          if ("map" in material) {
+            material.map = null;
+            material.needsUpdate = true;
+          }
+        });
+      } else if (!podColor) {
+        pod.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh || mesh.userData.skinOverlay) return;
+          const material = mesh.material as THREE.MeshBasicMaterial | THREE.MeshStandardMaterial;
+          if (material && "map" in material && mesh.userData.baseMap !== undefined) {
+            material.map = (mesh.userData.baseMap as THREE.Texture | null) ?? null;
+            material.needsUpdate = true;
+          }
+        });
+      }
+      this.syncSkinOverlay(pod, "cargo-skin-band", pod.visible ? podColor : null, 0.42, 0.05);
     }
     this.worldEnv.setStationSkin(loadout?.station?.color ?? null);
   }
 
-  private tintObject(root: THREE.Object3D, color: string | null): void {
+  private tintObject(root: THREE.Object3D, color: string | null, emissiveIntensity = 0.55): void {
     root.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
-      if (!mesh.isMesh || mesh.userData.biolume) return;
+      if (!mesh.isMesh || mesh.userData.biolume || mesh.userData.skinOverlay) return;
       const material = mesh.material as THREE.MeshStandardMaterial | THREE.MeshLambertMaterial | THREE.MeshBasicMaterial;
       if (!material || !("color" in material)) return;
       if (!mesh.userData.baseColor) mesh.userData.baseColor = material.color.clone();
+      if (!mesh.userData.baseMap && "map" in material) mesh.userData.baseMap = material.map ?? null;
       if (color) {
-        material.color.set(color);
+        material.color.copy(mesh.userData.baseColor as THREE.Color).lerp(new THREE.Color(color), 0.92);
         if ("emissive" in material && material.emissive) {
           if (!mesh.userData.baseEmissive) mesh.userData.baseEmissive = material.emissive.clone();
+          if (mesh.userData.baseEmissiveIntensity == null) mesh.userData.baseEmissiveIntensity = material.emissiveIntensity ?? 0;
           material.emissive.set(color);
-          material.emissiveIntensity = 0.28;
+          material.emissiveIntensity = emissiveIntensity;
         }
       } else {
         material.color.copy(mesh.userData.baseColor as THREE.Color);
         if ("emissive" in material && material.emissive && mesh.userData.baseEmissive) {
           material.emissive.copy(mesh.userData.baseEmissive as THREE.Color);
+          material.emissiveIntensity = Number(mesh.userData.baseEmissiveIntensity ?? 0);
         }
       }
     });
+  }
+
+  private syncSkinOverlay(
+    root: THREE.Object3D,
+    name: string,
+    color: string | null,
+    radius: number,
+    tube: number,
+  ): void {
+    let overlay = root.getObjectByName(name) as THREE.Mesh | undefined;
+    if (!color) {
+      if (overlay) overlay.visible = false;
+      return;
+    }
+    if (!overlay) {
+      overlay = new THREE.Mesh(
+        new THREE.TorusGeometry(radius, tube, 8, 20),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.92 }),
+      );
+      overlay.name = name;
+      overlay.userData.skinOverlay = true;
+      overlay.rotation.x = Math.PI / 2;
+      overlay.position.y = 0.18;
+      root.add(overlay);
+    }
+    const material = overlay.material as THREE.MeshBasicMaterial;
+    material.color.set(color);
+    overlay.visible = true;
   }
 
   showCompareCarriers(): void {
@@ -1376,8 +1430,8 @@ export class UnderwaterScene {
       this.controls.target.copy(this.carrier.position);
     } else if (shot === "skin-station") {
       const dock = zone.beach?.dock ?? { x: 0, y: 1.4, z: -24 };
-      this.camera.position.set(dock.x + 6.8, 5.6, dock.z + 8.4);
-      this.controls.target.set(dock.x, dock.y + 0.4, dock.z);
+      this.camera.position.set(dock.x + 6.8, 6.4, dock.z + 8.4);
+      this.controls.target.set(dock.x, dock.y + 1.2, dock.z);
     } else if (shot === "nest") {
       this.camera.position.set(2.2, 8.4, -18);
       this.controls.target.set(0, 2.2, -32);
@@ -1414,7 +1468,7 @@ export class UnderwaterScene {
 
   private applyLowLod(mesh: THREE.Mesh): void {
     const geometry = mesh.geometry;
-    if (!geometry?.index || mesh.userData.biolume) return;
+    if (!geometry?.index || mesh.userData.biolume || mesh.userData.skinOverlay) return;
     if (!this.fullIndices.has(geometry)) this.fullIndices.set(geometry, geometry.index);
     const fullIndex = this.fullIndices.get(geometry)!;
     if (this.quality !== "low") {
@@ -1463,7 +1517,9 @@ export class UnderwaterScene {
           simplified = MeshoptSimplifier.simplify(indices, positions, 3, target, 0.08)[0];
         }
       } catch {
-        simplified = MeshoptSimplifier.simplify(indices, positions, 3, target, 0.08)[0];
+        this.lowIndices.set(geometry, fullIndex);
+        geometry.setIndex(fullIndex);
+        return;
       }
       this.lowIndices.set(geometry, new THREE.Uint32BufferAttribute(new Uint32Array(simplified), 1));
     }

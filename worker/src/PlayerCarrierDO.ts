@@ -55,8 +55,13 @@ export class PlayerCarrierDO extends DurableObject<Env> {
   override async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const playerId = url.searchParams.get("playerId") ?? "guest";
+    await this.ctx.storage.put("player-id", playerId);
 
     try {
+      if (request.headers.get("Upgrade")?.toLowerCase() === "websocket" && url.pathname.endsWith("/ws")) {
+        return this.acceptSocket(playerId);
+      }
+
       if (request.method === "GET" && url.pathname.endsWith("/state")) {
         const snapshot = await this.engine.snapshot(playerId);
         return json(snapshot);
@@ -77,6 +82,7 @@ export class PlayerCarrierDO extends DurableObject<Env> {
         const snapshot = await this.engine.act(playerId, action, {
           allowCosmeticGrant: isLocalGrantHost(url.hostname),
         });
+        this.broadcast(snapshot);
         return json(snapshot);
       }
 
@@ -196,8 +202,48 @@ export class PlayerCarrierDO extends DurableObject<Env> {
 
   override async alarm(): Promise<void> {
     const playerId = (await this.ctx.storage.get<string>("player-id")) ?? "guest";
-    await this.engine.snapshot(playerId);
+    const snapshot = await this.engine.snapshot(playerId);
+    this.broadcast(snapshot);
     await this.ctx.storage.setAlarm(Date.now() + 1000);
+  }
+
+  override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (typeof message === "string" && message === "ping") {
+      ws.send("pong");
+    }
+  }
+
+  override async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+    try {
+      ws.close(code, reason);
+    } catch {
+      // already closed
+    }
+  }
+
+  private async acceptSocket(playerId: string): Promise<Response> {
+    const pair = new WebSocketPair();
+    const client = pair[0];
+    const server = pair[1];
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ playerId });
+    const snapshot = await this.engine.snapshot(playerId);
+    server.send(JSON.stringify({ type: "snapshot", snapshot }));
+    if (!(await this.ctx.storage.getAlarm())) {
+      await this.ctx.storage.setAlarm(Date.now() + 1000);
+    }
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  private broadcast(snapshot: unknown): void {
+    const payload = JSON.stringify({ type: "snapshot", snapshot });
+    for (const socket of this.ctx.getWebSockets()) {
+      try {
+        socket.send(payload);
+      } catch {
+        // drop a stale socket; the client reconnects with backoff
+      }
+    }
   }
 }
 

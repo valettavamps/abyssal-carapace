@@ -20,16 +20,24 @@ html, body, #app { margin: 0; height: 100%; overflow: hidden; background: var(--
 
 #topbar {
   position: absolute; top: 0; left: 0; right: 0; z-index: 3;
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 10px 16px; background: linear-gradient(180deg, rgba(3,12,18,0.92), rgba(3,12,18,0.2));
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding: 8px 12px; background: linear-gradient(180deg, rgba(3,12,18,0.92), rgba(3,12,18,0.2));
   pointer-events: none;
 }
 .quality-toggle { pointer-events: auto; display: flex; gap: 4px; }
 .quality-toggle button.active { border-color: var(--cyan); color: var(--cyan); }
+.audio-settings {
+  pointer-events: auto; display: flex; gap: 6px; align-items: center; flex: 0 0 auto;
+  padding: 3px 6px; border: 1px solid var(--line); border-radius: 8px;
+  background: rgba(6, 22, 32, 0.72); font-size: 11px; color: var(--muted);
+}
+.audio-settings input[type="range"] { width: 56px; accent-color: var(--cyan); }
+.audio-settings button.active { border-color: var(--amber); color: var(--amber); }
+.audio-label { display: flex; gap: 3px; align-items: center; white-space: nowrap; }
 .brand { display: flex; flex-direction: column; gap: 2px; }
 .brand strong { letter-spacing: 0.08em; text-transform: uppercase; color: var(--cyan); }
 .brand span { color: var(--muted); font-size: 12px; }
-.hud-stats { display: flex; gap: 14px; font-variant-numeric: tabular-nums; font-size: 13px; }
+.hud-stats { display: flex; gap: 10px; font-variant-numeric: tabular-nums; font-size: 12px; flex-wrap: wrap; justify-content: flex-end; }
 .hud-stats b { color: var(--amber); }
 
 .panel {

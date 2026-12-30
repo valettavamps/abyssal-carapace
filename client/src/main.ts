@@ -1,9 +1,13 @@
 import "./style.css";
-import { fetchState, getOrCreatePlayerId, sendAction, syncSeq } from "./api.js";
+import { getOrCreatePlayerId, sendAction, syncSeq } from "./api.js";
 import { UnderwaterScene } from "./scene.js";
 import { renderContextMenu, renderHud, renderLeft, renderRight, renderZoneMap } from "./ui.js";
 import { connectAndLinkWallet, emptyWalletUi, fetchWalletLink, type WalletUiState } from "./wallet.js";
 import { activateNftSkin, loadOwnedNfts, loadPaintBayReceipts } from "./paint-bay.js";
+import { CarrierLink, fetchStateWithBackoff } from "./link.js";
+import { mountAudioSettings } from "./settings-ui.js";
+import { loadAudioSettings, type AudioSettings } from "./audio-settings.js";
+import type { AudioDebugState } from "./audio.js";
 import type { OwnedNftView } from "./ui.js";
 import type { GameAction, PlayerSnapshot, QualityLevel } from "@abyssal/shared";
 
@@ -13,15 +17,22 @@ const left = document.querySelector<HTMLElement>("#left-panel")!;
 const right = document.querySelector<HTMLElement>("#right-panel")!;
 const status = document.querySelector<HTMLElement>("#status-bar")!;
 const qualityToggle = document.querySelector<HTMLElement>("#quality-toggle")!;
+const audioSettings = document.querySelector<HTMLElement>("#audio-settings")!;
 const brandZone = document.querySelector<HTMLElement>("#brand-zone")!;
 const zoneMapEl = document.querySelector<HTMLElement>("#zone-map")!;
 const contextMenu = document.querySelector<HTMLElement>("#context-menu")!;
 
 const consoleErrors: string[] = [];
+const consoleWarnings: string[] = [];
 const origError = console.error.bind(console);
+const origWarn = console.warn.bind(console);
 console.error = (...args: unknown[]) => {
   consoleErrors.push(args.map(String).join(" "));
   origError(...args);
+};
+console.warn = (...args: unknown[]) => {
+  consoleWarnings.push(args.map(String).join(" "));
+  origWarn(...args);
 };
 window.addEventListener("error", (e) => consoleErrors.push(e.message));
 window.addEventListener("unhandledrejection", (e) => consoleErrors.push(String(e.reason)));
@@ -35,20 +46,61 @@ let ownedNfts: OwnedNftView[] = [];
 let receiptNote = "";
 let lastError = "";
 let lastPaintKey = "";
+let lastCombatSfx = "";
+const link = new CarrierLink(playerId, (next) => {
+  snapshot = next;
+  syncSeq(next.combat?.lastSeq);
+  scene.applySnapshot(next);
+  maybePlayCombatSfx(next);
+  paint();
+});
+
+function applySnapshot(next: PlayerSnapshot): void {
+  snapshot = next;
+  syncSeq(next.combat?.lastSeq);
+  scene.applySnapshot(next);
+  maybePlayCombatSfx(next);
+}
+
+async function audioApi() {
+  return import("./audio.js");
+}
+
+function playUiClick(): void {
+  void audioApi().then((mod) => mod.playUiClick());
+}
+
+function maybePlayCombatSfx(next: PlayerSnapshot): void {
+  const key = `${next.combatLog?.length ?? 0}:${next.combatLog?.at(-1)?.note ?? ""}`;
+  if (!lastCombatSfx) {
+    lastCombatSfx = key;
+    return;
+  }
+  if (key === lastCombatSfx) return;
+  lastCombatSfx = key;
+  const note = next.combatLog?.at(-1)?.note ?? "";
+  if (/volley|missile|torpedo|fire|hit|damage/i.test(note)) {
+    void audioApi().then(async (mod) => (await mod.loadAudio()).playVolley(/heavy/i.test(note)));
+  }
+}
 
 async function refresh(): Promise<void> {
-  snapshot = await fetchState(playerId);
-  syncSeq(snapshot.combat?.lastSeq);
-  scene.applySnapshot(snapshot);
+  applySnapshot(await fetchStateWithBackoff(playerId));
 }
 
 async function act(action: GameAction): Promise<void> {
   try {
+    playUiClick();
+    if (action.type === "fire") {
+      void audioApi().then(async (mod) => (await mod.loadAudio()).playVolley(action.volley === "heavy"));
+    }
+    if (action.type === "sweep") {
+      void audioApi().then(async (mod) => (await mod.loadAudio()).playSonar());
+    }
     if (action.type === "saveBookmark" && action.bookmarkScope === "guild" && !snapshot?.guildId) {
       snapshot = await sendAction(playerId, { type: "createGuild", guildName: "Reef Compact" });
     }
-    snapshot = await sendAction(playerId, action);
-    scene.applySnapshot(snapshot);
+    applySnapshot(await sendAction(playerId, action));
     lastError = "";
     paint();
   } catch (err) {
@@ -227,6 +279,7 @@ function syncQualityButtons(): void {
 
 qualityToggle.querySelectorAll<HTMLButtonElement>("[data-quality]").forEach((btn) => {
   btn.onclick = () => {
+    playUiClick();
     scene.setQuality(btn.dataset.quality as QualityLevel, true);
     syncQualityButtons();
   };
@@ -234,11 +287,14 @@ qualityToggle.querySelectorAll<HTMLButtonElement>("[data-quality]").forEach((btn
 
 async function boot(): Promise<void> {
   status.textContent = "Loading Coratide waters and .glb roster…";
+  mountAudioSettings(audioSettings);
+  void audioApi().then((mod) => mod.bindAudioUnlock(window));
   scene.onContextLandmark = openMenu;
   await scene.loadModels();
   syncQualityButtons();
   await refresh();
   walletUi = await fetchWalletLink(playerId);
+  link.start();
   const receipts = await loadPaintBayReceipts(playerId);
   const last = receipts.at(-1);
   if (last) {
@@ -263,6 +319,7 @@ async function boot(): Promise<void> {
   syncQualityButtons();
 
   setInterval(() => {
+    if (link.getDebugState().mode === "websocket" && link.getDebugState().connected) return;
     refresh()
       .then(() => {
         paint();
@@ -309,7 +366,11 @@ declare global {
       frameForCapture: () => void;
       getLoadedModels: () => string[];
       getConsoleErrors: () => string[];
+      getConsoleWarnings: () => string[];
       getWebglErrors: () => string[];
+      getAudio: () => AudioDebugState | (AudioSettings & { unlocked: boolean; lastCue: string | null; ambiencePlaying: boolean; contextState: string });
+      getLink: () => ReturnType<CarrierLink["getDebugState"]>;
+      unlockAudio: () => Promise<void>;
       act: (action: GameAction) => Promise<void>;
       repaint: () => void;
       setQuality: (level: QualityLevel) => void;
@@ -342,7 +403,21 @@ window.__ABYSSAL__ = {
       frameForCapture: () => scene.frameForCapture(),
       getLoadedModels: () => [...scene.loadedModels],
   getConsoleErrors: () => consoleErrors,
+  getConsoleWarnings: () => consoleWarnings,
   getWebglErrors: () => scene.webglErrors,
+      getAudio: () => ({
+        ...loadAudioSettings(),
+        unlocked: false,
+        contextState: "none",
+        lastCue: null,
+        ambiencePlaying: false,
+      }),
+      getLink: () => link.getDebugState(),
+      unlockAudio: async () => {
+        const mod = await audioApi();
+        const audio = await mod.loadAudio();
+        await audio.unlock();
+      },
       act,
       repaint: () => paint(),
       setQuality: (level) => {
