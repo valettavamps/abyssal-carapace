@@ -17,7 +17,7 @@ export async function payPaintBayFee(playerId: string, mint: string, currency: "
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ mint, currency }),
   });
-  const quoteBody = await quoteRes.json();
+  const quoteBody = await readApiJson(quoteRes);
   if (!quoteRes.ok) throw new Error(quoteBody.error ?? "Quote failed");
   const quote = quoteBody.quote as {
     requestId: string;
@@ -27,8 +27,8 @@ export async function payPaintBayFee(playerId: string, mint: string, currency: "
     usdcMint: string | null;
   };
   const blockhashRes = await fetch("/api/solana/blockhash");
-  const blockhashBody = await blockhashRes.json();
-  if (!blockhashRes.ok) throw new Error(blockhashBody.error ?? "Blockhash failed");
+  const blockhashBody = await readApiJson(blockhashRes);
+  if (!blockhashRes.ok) throw new Error(blockhashBody.error ?? "devnet busy, try again");
 
   const payer = new PublicKey(session.pubkey);
   const treasury = new PublicKey(quote.treasury);
@@ -72,8 +72,8 @@ export async function payPaintBayFee(playerId: string, mint: string, currency: "
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ transaction: btoa(binary) }),
   });
-  const sendBody = await sendRes.json();
-  if (!sendRes.ok) throw new Error(sendBody.error ?? "Send failed");
+  const sendBody = await readApiJson(sendRes);
+  if (!sendRes.ok) throw new Error(sendBody.error ?? "devnet busy, try again");
   const signature = sendBody.signature as string;
   await waitForConfirmation(signature);
   const activateRes = await fetch(`/api/player/${playerId}/paint-bay/activate`, {
@@ -81,9 +81,18 @@ export async function payPaintBayFee(playerId: string, mint: string, currency: "
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ requestId: quote.requestId, signature }),
   });
-  const activateBody = await activateRes.json();
-  if (!activateRes.ok) throw new Error(activateBody.error ?? "Activation failed");
+  const activateBody = await readApiJson(activateRes);
+  if (!activateRes.ok) throw new Error(activateBody.error ?? "devnet busy, try again");
   return activateBody;
+}
+
+async function readApiJson(res: Response): Promise<any> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error("devnet busy, try again");
+  }
 }
 
 async function waitForConfirmation(signature: string): Promise<void> {
@@ -100,7 +109,13 @@ async function waitForConfirmation(signature: string): Promise<void> {
 
 export async function fetchOwnedNfts(playerId: string) {
   const res = await fetch(`/api/player/${playerId}/nfts`);
-  const body = await res.json();
-  if (!res.ok) throw new Error(body.error ?? "NFT read failed");
+  const text = await res.text();
+  let body: { error?: string; nfts?: unknown[] };
+  try {
+    body = JSON.parse(text) as { error?: string; nfts?: unknown[] };
+  } catch {
+    throw new Error("devnet busy, try again");
+  }
+  if (!res.ok) throw new Error(body.error ?? "devnet busy, try again");
   return body;
 }

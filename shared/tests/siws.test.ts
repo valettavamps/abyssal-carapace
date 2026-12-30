@@ -71,5 +71,8 @@ describe("base58 and SIWS", () => {
     expect(() => assertDevnetOnly("mainnet-beta", "https://api.devnet.solana.com")).toThrow(/devnet-only/);
     expect(() => assertDevnetOnly("devnet", "https://api.mainnet-beta.solana.com")).toThrow(/Mainnet RPC/);
     expect(() => assertDevnetOnly("devnet", "https://api.devnet.solana.com")).not.toThrow();
+    expect(() => assertDevnetOnly("devnet", "https://docs-demo.solana-devnet.quiknode.pro")).not.toThrow();
+    expect(() => assertDevnetOnly("devnet", "https://solana-devnet.api.onfinality.io/public")).not.toThrow();
+    expect(() => assertDevnetOnly("devnet", "https://solana-devnet.gateway.tatum.io")).not.toThrow();
   });
 });

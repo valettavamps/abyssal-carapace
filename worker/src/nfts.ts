@@ -10,7 +10,7 @@ import {
   type ParsedNftMetadata,
   type RoyaltyCheckResult,
 } from "@abyssal/shared";
-import { decodeAccountData, solanaRpc } from "./solana-rpc.js";
+import { decodeAccountData, READ_CACHE_TTL_MS, solanaRpc } from "./solana-rpc.js";
 import type { Env } from "./env.js";
 import { walletCluster, walletRpcUrl } from "./wallet.js";
 import { findProgramAddress } from "./pda.js";
@@ -44,11 +44,20 @@ export async function metadataPda(mint: string): Promise<string> {
   );
 }
 
+const nftListCache = new Map<string, { expiresAt: number; nfts: OwnedCosmeticNft[] }>();
+
+export function clearOwnedNftCache(): void {
+  nftListCache.clear();
+}
+
 export async function readOwnedCosmeticNfts(
   env: Env,
   owner: string,
   collectionMint: string | null,
 ): Promise<OwnedCosmeticNft[]> {
+  const cacheId = `${owner}:${collectionMint ?? ""}`;
+  const cached = nftListCache.get(cacheId);
+  if (cached && cached.expiresAt > Date.now()) return cached.nfts;
   const rpcUrl = walletRpcUrl(env);
   const cluster = walletCluster(env);
   const accounts = await solanaRpc<TokenAccountsResult>(rpcUrl, cluster, "getTokenAccountsByOwner", [
@@ -98,5 +107,6 @@ export async function readOwnedCosmeticNfts(
       continue;
     }
   }
+  nftListCache.set(cacheId, { expiresAt: Date.now() + READ_CACHE_TTL_MS, nfts: owned });
   return owned;
 }

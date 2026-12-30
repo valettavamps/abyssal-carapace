@@ -89,6 +89,7 @@ function paintKey(next: PlayerSnapshot | null): string {
     next.wrecks?.map((wreck) => wreck.id).join(",") ?? "",
     next.guild?.memberIds.join(",") ?? "",
     next.guild?.chat.length ?? 0,
+    lastError,
     next.outposts?.map((outpost) => `${outpost.id}:${outpost.hull}`).join(",") ?? "",
     next.vulnerability?.open ?? false,
     JSON.stringify(next.cosmetics ?? {}),
@@ -142,7 +143,9 @@ async function readNfts(): Promise<void> {
     lastPaintKey = "";
     paint();
   } catch (err) {
-    lastError = err instanceof Error ? err.message : String(err);
+    lastError = err instanceof Error ? err.message : "devnet busy, try again";
+    lastPaintKey = "";
+    paint();
     status.innerHTML = `<span class="error">${lastError}</span>`;
   }
 }
@@ -157,7 +160,9 @@ async function activateNft(mint: string, currency: "SOL" | "USDC"): Promise<void
     lastPaintKey = "";
     paint();
   } catch (err) {
-    lastError = err instanceof Error ? err.message : String(err);
+    lastError = err instanceof Error ? err.message : "devnet busy, try again";
+    lastPaintKey = "";
+    paint();
     status.innerHTML = `<span class="error">${lastError}</span>`;
   }
 }
@@ -174,7 +179,7 @@ function paint(): void {
     renderLeft(
       left,
       snapshot,
-      { act, onLandmarkMenu: openMenu, onConnectWallet: connectWallet, onLoadNfts: readNfts, onActivateNft: activateNft },
+      { act, onLandmarkMenu: openMenu, onConnectWallet: connectWallet, onLoadNfts: readNfts, onActivateNft: activateNft, nftError: lastError },
       walletUi,
       ownedNfts,
       receiptNote,
