@@ -126,3 +126,18 @@ export async function linkWallet(
   await saveWalletLink(storage, next);
   return walletView(next, env);
 }
+
+export async function linkWalletForLocalFixture(
+  storage: DurableObjectStorage,
+  env: Env,
+  pubkey: string,
+  now: number,
+): Promise<WalletLinkView> {
+  assertWalletEnv(env);
+  if (!isSolanaPubkey(pubkey)) {
+    throw Object.assign(new Error("Invalid Solana pubkey"), { code: "invalid_pubkey" });
+  }
+  const next: WalletLinkState = { pubkey, linkedAt: now, nonce: null };
+  await saveWalletLink(storage, next);
+  return walletView(next, env);
+}
