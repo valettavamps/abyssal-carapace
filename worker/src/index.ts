@@ -13,6 +13,15 @@ const CORS = {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    try {
+      return await handleRequest(request, env);
+    } catch (err) {
+      return withCors(workerError(err));
+    }
+  },
+};
+
+async function handleRequest(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
     if (request.method === "OPTIONS") {
@@ -278,8 +287,7 @@ export default {
     }
 
     return new Response("Coratide worker", { status: 200 });
-  },
-};
+}
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -292,4 +300,13 @@ function withCors(response: Response): Response {
   const headers = new Headers(response.headers);
   for (const [k, v] of Object.entries(CORS)) headers.set(k, v);
   return new Response(response.body, { status: response.status, headers });
+}
+
+function workerError(err: unknown): Response {
+  const message = err instanceof Error ? err.message : "Unknown error";
+  const code = err instanceof Error ? (err as Error & { code?: string }).code : undefined;
+  if (code === "devnet_busy" || code === "rpc_error" || /devnet busy|Solana RPC/i.test(message)) {
+    return json({ error: "devnet busy, try again", code: "devnet_busy" }, 503);
+  }
+  return json({ error: message, code: code ?? null }, 400);
 }

@@ -29,6 +29,7 @@ export interface UiHandlers {
   onConnectWallet?: (preferred: "phantom" | "solflare") => Promise<void>;
   onLoadNfts?: () => Promise<void>;
   onActivateNft?: (mint: string, currency: "SOL" | "USDC") => Promise<void>;
+  nftError?: string;
 }
 
 export interface OwnedNftView {
@@ -151,7 +152,9 @@ export function renderLeft(
       <p class="muted">Devnet only. Linking signs a message. The server never holds keys or NFTs.</p>
       <div class="row">
         <button data-load-nfts="1">Read cosmetic NFTs</button>
+        ${handlers.nftError ? `<button class="amber" data-retry-nfts="1">Retry</button>` : ""}
       </div>
+      ${handlers.nftError ? `<p class="error" id="nft-read-error">${handlers.nftError}</p>` : ""}
       ${
         nfts
           .map(
@@ -249,6 +252,9 @@ export function renderLeft(
     };
   });
   el.querySelector<HTMLButtonElement>("[data-load-nfts]")?.addEventListener("click", () => {
+    void handlers.onLoadNfts?.();
+  });
+  el.querySelector<HTMLButtonElement>("[data-retry-nfts]")?.addEventListener("click", () => {
     void handlers.onLoadNfts?.();
   });
   el.querySelectorAll<HTMLButtonElement>("[data-activate-nft]").forEach((btn) => {

@@ -5,6 +5,7 @@ import type { Env } from "./env.js";
 import { issueWalletNonce, linkWallet, linkWalletForLocalFixture, loadWalletLink, walletView } from "./wallet.js";
 import { collectionMintFor, applyRuntimeEnv, type Ac7RuntimeConfig } from "./runtime-config.js";
 import { readOwnedCosmeticNfts } from "./nfts.js";
+import { DEVNET_BUSY_MESSAGE, isDevnetBusyError } from "./solana-rpc.js";
 import {
   createPaintBayQuote,
   fetchAndParsePayment,
@@ -178,6 +179,9 @@ export class PlayerCarrierDO extends DurableObject<Env> {
 
       return json({ error: "Not found" }, 404);
     } catch (err) {
+      if (isDevnetBusyError(err)) {
+        return json({ error: DEVNET_BUSY_MESSAGE, reason: DEVNET_BUSY_MESSAGE, code: "devnet_busy" }, 503);
+      }
       const message = err instanceof Error ? err.message : "Unknown error";
       const code = err instanceof Error ? (err as Error & { code?: string }).code : undefined;
       return json({ error: message, reason: message, code: code ?? null }, 400);
