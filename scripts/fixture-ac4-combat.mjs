@@ -24,9 +24,20 @@ async function act(playerId, action) {
 }
 
 async function travelTwilight(playerId) {
-  await api(`/api/player/${playerId}/state`);
+  const start = (await api(`/api/player/${playerId}/state`)).body;
+  if (start.zoneId === "home-reef" && start.position.z < -30) {
+    await act(playerId, { type: "undock" });
+    await act(playerId, { type: "approach", targetId: "home-reef-west" });
+    await act(playerId, { type: "tick", ticks: 10 });
+    await act(playerId, { type: "approach", targetId: "home-reef-northwest" });
+    await act(playerId, { type: "tick", ticks: 10 });
+    await act(playerId, { type: "approach", targetId: "home-reef-north" });
+    await act(playerId, { type: "tick", ticks: 10 });
+    await act(playerId, { type: "approach", targetId: "home-reef-gap" });
+    await act(playerId, { type: "tick", ticks: 10 });
+  }
   await act(playerId, { type: "approach", targetId: "current-home-reef-sunlit-channel-home-reef" });
-  await act(playerId, { type: "tick", ticks: 8 });
+  await act(playerId, { type: "tick", ticks: 12 });
   await act(playerId, { type: "jumpCurrent", toZoneId: "sunlit-channel" });
   await act(playerId, { type: "tick", ticks: 20 });
   await act(playerId, { type: "approach", targetId: "current-sunlit-channel-twilight-shelf-sunlit-channel" });
@@ -86,12 +97,16 @@ try {
 
   await travelTwilight(attacker);
   let def = await travelTwilight(defender);
+  await act(defender, { type: "approach", targetId: "twilight-shelf-reef" });
+  await act(defender, { type: "tick", ticks: 16 });
   await act(defender, { type: "launchDrone", role: "miner" });
   await act(defender, { type: "assignMiner" });
   await act(defender, { type: "tick", ticks: 4 });
   await act(defender, { type: "recallDrone", role: "miner" });
   await act(defender, { type: "launchDrone", role: "guard" });
   await act(attacker, { type: "launchDrone", role: "missile" });
+  await act(attacker, { type: "approach", targetId: defender });
+  await act(attacker, { type: "tick", ticks: 16 });
   def = (await api(`/api/player/${defender}/state`)).body;
   const preDefeatLoot = snapshotLoot(def);
 

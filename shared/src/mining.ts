@@ -1,9 +1,12 @@
 import { BASE_MINING_RATE, CORAL_NODE_ID } from "./constants.js";
 import { cargoCapacity } from "./bays.js";
+import { MINING_RANGE, coralNodePosition } from "./depth.js";
+import { dronePositionOf } from "./drones.js";
 import { toGameplayStats, type GameplayStatView } from "./gameplay.js";
 import { currentLevel } from "./skills.js";
 import { pilotEffectsFromView } from "./pilot-effects.js";
 import type { MiningState, PlayerState } from "./types.js";
+import { distance, zoneById } from "./world.js";
 
 export function emptyMining(now: number): MiningState {
   return {
@@ -33,6 +36,13 @@ export function applyMining(state: PlayerState, now: number, harvestBonus = 1): 
   }
   const elapsedSec = Math.max(0, (now - mining.lastTickAt) / 1000);
   if (elapsedSec <= 0) return state;
+  const node = coralNodePosition(zoneById(state.zoneId));
+  const minerPos = dronePositionOf(state, "miner");
+  if (distance(state.position, node) > MINING_RANGE && distance(minerPos, node) > MINING_RANGE) {
+    mining.active = false;
+    mining.lastTickAt = now;
+    return { ...state, mining };
+  }
   const stats = toGameplayStats(state);
   const capacity = cargoCapacity(stats);
   const room = Math.max(0, capacity - state.coralOre);
@@ -47,6 +57,11 @@ export function applyMining(state: PlayerState, now: number, harvestBonus = 1): 
 export function startMining(state: PlayerState, now: number): PlayerState {
   const miner = state.drones.miner;
   if (miner.status === "docked") throw new Error("Launch the Coral-Reef Miner before harvesting");
+  const node = coralNodePosition(zoneById(state.zoneId));
+  const minerPos = dronePositionOf(state, "miner");
+  if (distance(state.position, node) > MINING_RANGE && distance(minerPos, node) > MINING_RANGE) {
+    throw new Error("Move closer to the coral node to mine");
+  }
   if (cargoCapacity(toGameplayStats(state)) - state.coralOre <= 0) throw new Error("Cargo hold is full");
   return {
     ...state,

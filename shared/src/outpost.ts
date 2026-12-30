@@ -306,5 +306,8 @@ function outpostCombatant(outpost: OutpostStation, existing: Combatant | undefin
     nerve: 5,
     temper: 5,
     droneSpeedMul: 1,
+    guardPosition: null,
+    ewarUp: false,
+    ewarPosition: null,
   };
 }

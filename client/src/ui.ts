@@ -57,6 +57,7 @@ export function renderHud(el: HTMLElement, snapshot: PlayerSnapshot | null, fps:
     <span>Bays <b>${d.droneBayCount} drone · ${d.cargoPodCount} pod</b></span>
     <span>Drones <b>${d.activeDroneCount}/${d.droneWingCap}</b></span>
     <span>Zone <b>${snapshot.zone?.name ?? "Home Reef"}</b></span>
+    <span>Depth <b>${Math.max(0, 7.05 - snapshot.position.y).toFixed(1)} m</b></span>
     <span>Hull <b>${Math.round(snapshot.combat?.hull ?? 0)}</b></span>
     <span>Shield <b>${Math.round(snapshot.combat?.shield ?? 0)}</b></span>
     <span>Guard <b>${Math.round(snapshot.combat?.guardHp ?? 0)}</b></span>

@@ -8,6 +8,7 @@ import {
   isOutpostVulnerable,
   runAc5Fixture,
   validateClientPacket,
+  zoneById,
 } from "../src/index.js";
 
 describe("AC-5 guild outpost fixture", () => {
@@ -52,8 +53,8 @@ describe("AC-5 guild outpost fixture", () => {
     world = applyWorldAction(founder, world, { type: "createGuild", guildId: "guild-jump", guildName: "Jump" }, outside).world;
     mate = applyWorldAction(mate, world, { type: "joinGuild", guildId: "guild-jump" }, outside).player;
     world = applyWorldAction(mate, world, { type: "joinGuild", guildId: "guild-jump" }, outside).world;
-    founder = { ...founder, zoneId: "abyss-trench", position: { x: 12, y: 6.4, z: -10 } };
-    rival = { ...rival, zoneId: "abyss-trench", position: { x: 12, y: 6.4, z: -10 } };
+    founder = { ...founder, zoneId: "abyss-trench", position: { ...zoneById("abyss-trench").guildAnchor!.position } };
+    rival = { ...rival, zoneId: "abyss-trench", position: { ...zoneById("abyss-trench").guildAnchor!.position } };
     const deployed = applyWorldAction(founder, world, { type: "deployOutpost", anchorId: "anchor-trench" }, outside);
     world = deployed.world;
     const locked = applyWorldAction(rival, world, { type: "lockTarget", targetId: "outpost-anchor-trench" }, inside);
@@ -72,7 +73,7 @@ describe("AC-5 guild outpost fixture", () => {
     let world = emptyWorldSocial();
     let player = createPlayer("solo-founder", 10);
     const created = applyWorldAction(player, world, { type: "createGuild", guildId: "guild-solo", guildName: "Solo" }, 10);
-    player = { ...created.player, zoneId: "abyss-trench", position: { x: 12, y: 6.4, z: -10 } };
+    player = { ...created.player, zoneId: "abyss-trench", position: { ...zoneById("abyss-trench").guildAnchor!.position } };
     expect(() => applyWorldAction(player, created.world, { type: "deployOutpost", anchorId: "anchor-trench" }, 20)).toThrow(/at least 2/);
   });
 });

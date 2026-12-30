@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { MOUSE, TOUCH } from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
@@ -18,6 +19,10 @@ import {
   resolveQuality,
   type CosmeticLoadout,
   zoneById,
+  clampToZone,
+  clampCameraY,
+  isCameraDrag,
+  depthBand,
   type BaySlot,
   type DroneRole,
   type PlayerSnapshot,
@@ -171,6 +176,8 @@ export class UnderwaterScene {
   private podTemplate: THREE.Object3D | null = null;
   private droneTemplates = new Map<DroneRole, THREE.Object3D>();
   private destination: THREE.Vector3 | null = null;
+  private pointerDown: { x: number; y: number; button: number } | null = null;
+  private pointerDragged = false;
   private captureLock = false;
   private hideCaptureActors = false;
   private frames = 0;
@@ -218,15 +225,19 @@ export class UnderwaterScene {
     this.scene.environmentIntensity = 0.48;
     pmrem.dispose();
 
-    this.camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 520);
+    this.camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 720);
     this.camera.position.set(-12.4, 5.1, 18.6);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
+    this.controls.enablePan = false;
     this.controls.target.set(0.2, 3.0, 7.6);
-    this.controls.maxDistance = 120;
-    this.controls.minDistance = 8;
-    this.controls.maxPolarAngle = Math.PI * 0.49;
-    this.controls.minPolarAngle = 0.08;
+    this.controls.maxDistance = 160;
+    this.controls.minDistance = 6;
+    this.controls.maxPolarAngle = Math.PI - 0.14;
+    this.controls.minPolarAngle = 0.14;
+    this.controls.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.DOLLY, RIGHT: undefined as unknown as THREE.MOUSE };
+    this.controls.touches = { ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN };
+    canvas.style.touchAction = "none";
 
     this.scene.background = new THREE.Color(0x042433);
     this.scene.fog = new THREE.FogExp2(0x06344a, 0.02);
@@ -254,7 +265,10 @@ export class UnderwaterScene {
     window.addEventListener("resize", () => this.resize());
     window.addEventListener("keydown", (e) => this.keys.add(e.key.toLowerCase()));
     window.addEventListener("keyup", (e) => this.keys.delete(e.key.toLowerCase()));
-    canvas.addEventListener("pointerdown", (e) => this.onPointer(e));
+    canvas.addEventListener("pointerdown", (e) => this.onPointerDown(e));
+    canvas.addEventListener("pointermove", (e) => this.onPointerMove(e));
+    canvas.addEventListener("pointerup", (e) => this.onPointerUp(e));
+    canvas.addEventListener("pointercancel", () => this.resetPointer());
     canvas.addEventListener("contextmenu", (e) => this.onContext(e));
   }
 
@@ -392,7 +406,7 @@ export class UnderwaterScene {
     this.worldEnv.setOutposts(snapshot.outposts ?? []);
     const serverDriven = snapshot.nav?.mode && snapshot.nav.mode !== "idle";
     if (serverDriven || !this.destination) {
-      this.carrier.position.set(snapshot.position.x, Math.max(snapshot.position.y, 2.4), snapshot.position.z);
+      this.carrier.position.set(snapshot.position.x, snapshot.position.y, snapshot.position.z);
     }
     this.syncPods(snapshot.bays);
     this.applyCosmetics(snapshot.cosmetics);
@@ -455,8 +469,16 @@ export class UnderwaterScene {
     const others = (snapshot.nearby ?? [])
       .filter((other) => other.kind === "player")
       .sort((a, b) => {
-        const da = Math.hypot(a.position.x - snapshot.position.x, a.position.z - snapshot.position.z);
-        const db = Math.hypot(b.position.x - snapshot.position.x, b.position.z - snapshot.position.z);
+        const da = Math.hypot(
+          a.position.x - snapshot.position.x,
+          a.position.y - snapshot.position.y,
+          a.position.z - snapshot.position.z,
+        );
+        const db = Math.hypot(
+          b.position.x - snapshot.position.x,
+          b.position.y - snapshot.position.y,
+          b.position.z - snapshot.position.z,
+        );
         return da - db;
       })
       .slice(0, 1);
@@ -474,7 +496,7 @@ export class UnderwaterScene {
         this.scene.add(mesh);
         this.otherCarriers.set(other.id, mesh);
       }
-      mesh.position.set(other.position.x, Math.max(other.position.y, 2.4), other.position.z);
+      mesh.position.set(other.position.x, other.position.y, other.position.z);
       mesh.visible = !this.hideCaptureActors;
     }
     for (const [id, mesh] of this.otherCarriers) {
@@ -492,7 +514,7 @@ export class UnderwaterScene {
         this.wreckMeshes.set(wreck.id, mesh);
       }
       if (mesh) {
-        mesh.position.set(wreck.position.x, Math.max(1.4, wreck.position.y), wreck.position.z);
+        mesh.position.set(wreck.position.x, wreck.position.y, wreck.position.z);
         mesh.visible = snapshot.zoneId === wreck.zoneId && !this.hideCaptureActors;
       }
     }
@@ -538,8 +560,10 @@ export class UnderwaterScene {
       this.controls.target.lerp(this.followTarget, 0.08);
     }
     this.controls.update();
-    if (!this.captureLock && this.camera.position.y > WATER_SURFACE_Y - 0.45) {
-      this.camera.position.y = WATER_SURFACE_Y - 0.45;
+    if (!this.captureLock) {
+      const zone = zoneById(this.zoneId);
+      this.camera.position.y = clampCameraY(zone, this.camera.position.x, this.camera.position.z, this.camera.position.y);
+      this.camera.lookAt(this.controls.target);
     }
     const renderStart = performance.now();
     this.renderer.info.reset();
@@ -988,35 +1012,48 @@ export class UnderwaterScene {
   }
 
   private steer(dt: number): void {
+    if (this.lastSnapshot?.nav?.mode && this.lastSnapshot.nav.mode !== "idle") return;
     const speed = this.getCarrierSpeed();
     const forward = new THREE.Vector3();
     this.camera.getWorldDirection(forward);
-    forward.y = 0;
+    if (forward.lengthSq() < 1e-6) forward.set(0, 0, 1);
     forward.normalize();
-    const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).negate();
+    const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0));
+    if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+    right.normalize();
     const move = new THREE.Vector3();
     if (this.keys.has("w") || this.keys.has("arrowup")) move.add(forward);
     if (this.keys.has("s") || this.keys.has("arrowdown")) move.sub(forward);
     if (this.keys.has("a") || this.keys.has("arrowleft")) move.sub(right);
     if (this.keys.has("d") || this.keys.has("arrowright")) move.add(right);
+    if (this.keys.has(" ") || this.keys.has("r")) move.y += 1;
+    if (this.keys.has("c") || this.keys.has("f")) move.y -= 1;
+    const previous = {
+      x: this.carrier.position.x,
+      y: this.carrier.position.y,
+      z: this.carrier.position.z,
+    };
     if (move.lengthSq() > 0) {
       move.normalize().multiplyScalar(speed * dt);
       this.carrier.position.add(move);
       this.destination = null;
     } else if (this.destination) {
       const delta = this.destination.clone().sub(this.carrier.position);
-      delta.y = 0;
       const dist = delta.length();
       if (dist < 0.35) this.destination = null;
       else this.carrier.position.add(delta.normalize().multiplyScalar(Math.min(dist, speed * dt)));
     }
-    this.carrier.position.x = THREE.MathUtils.clamp(this.carrier.position.x, -40, 40);
-    this.carrier.position.z = THREE.MathUtils.clamp(this.carrier.position.z, -40, 40);
-    const floor = this.worldEnv.floorHeight(this.carrier.position.x, this.carrier.position.z);
-    this.carrier.position.y = Math.max(floor + 3.4, 2.6) + Math.sin(this.clock.elapsedTime * 0.7) * 0.1;
+    const zone = zoneById(this.zoneId);
+    const clamped = clampToZone(
+      zone,
+      { x: this.carrier.position.x, y: this.carrier.position.y, z: this.carrier.position.z },
+      previous,
+    );
+    this.carrier.position.set(clamped.x, clamped.y, clamped.z);
     if (move.lengthSq() > 0) {
       this.carrier.rotation.y = Math.atan2(move.x, move.z);
-      this.carrierForward.set(move.x, 0, move.z).normalize();
+      this.carrier.rotation.x = THREE.MathUtils.clamp(-Math.atan2(move.y, Math.hypot(move.x, move.z) || 1e-6), -0.7, 0.7);
+      this.carrierForward.set(move.x, move.y, move.z).normalize();
     }
   }
 
@@ -1040,7 +1077,13 @@ export class UnderwaterScene {
         origin.y + 0.55 + Math.sin(t * 1.3 + i) * 0.28,
         origin.z + Math.sin(ang) * radius,
       );
-      if (status === "mining") this.droneTarget.set(7.2 + Math.cos(ang) * 1.8, 2.1, -3.2 + Math.sin(ang) * 1.8);
+      const serverPos = this.lastSnapshot?.drones[drone.role]?.position;
+      if (serverPos) {
+        this.droneTarget.set(serverPos.x, serverPos.y, serverPos.z);
+      } else if (status === "mining") {
+        const node = this.lastSnapshot?.overview.find((entry) => entry.kind === "coral_reef")?.position;
+        this.droneTarget.set((node?.x ?? 10) + Math.cos(ang) * 1.8, (node?.y ?? origin.y) + 0.4, (node?.z ?? -4) + Math.sin(ang) * 1.8);
+      }
       this.dronePrev.copy(drone.root.position);
       drone.root.position.lerp(this.droneTarget, 0.08);
       this.droneFlight.copy(drone.root.position).sub(this.dronePrev);
@@ -1346,14 +1389,42 @@ export class UnderwaterScene {
     if (id && this.onContextLandmark) this.onContextLandmark(id, event.clientX, event.clientY);
   }
 
-  private onPointer(event: PointerEvent): void {
-    if (event.button !== 0) return;
+  private onPointerDown(event: PointerEvent): void {
+    this.pointerDown = { x: event.clientX, y: event.clientY, button: event.button };
+    this.pointerDragged = false;
+  }
+
+  private onPointerMove(event: PointerEvent): void {
+    if (!this.pointerDown) return;
+    if (isCameraDrag(event.clientX - this.pointerDown.x, event.clientY - this.pointerDown.y)) {
+      this.pointerDragged = true;
+    }
+  }
+
+  private onPointerUp(event: PointerEvent): void {
+    const down = this.pointerDown;
+    const dragged = this.pointerDragged;
+    this.resetPointer();
+    if (!down || down.button !== 0 || dragged || event.button !== 0) return;
+    if (isCameraDrag(event.clientX - down.x, event.clientY - down.y)) return;
     const rect = this.canvas.getBoundingClientRect();
     this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const hit = new THREE.Vector3();
-    if (this.raycaster.ray.intersectPlane(this.waterPlane, hit)) this.destination = hit;
+    const zone = zoneById(this.zoneId);
+    const planeY = this.carrier.position.y;
+    this.waterPlane.constant = -planeY;
+    if (this.raycaster.ray.intersectPlane(this.waterPlane, hit)) {
+      const band = depthBand(zone, hit.x, hit.z);
+      hit.y = THREE.MathUtils.clamp(hit.y, band.floor, band.ceiling);
+      this.destination = hit;
+    }
+  }
+
+  private resetPointer(): void {
+    this.pointerDown = null;
+    this.pointerDragged = false;
   }
 
   private resize(): void {
@@ -1372,7 +1443,7 @@ export class UnderwaterScene {
     if (shot !== "ac6-compare") this.hideCompareCarriers();
     const zone = zoneById(this.zoneId);
     this.captureLock = shot !== "carrier" && shot !== "ui";
-    this.controls.maxPolarAngle = this.captureLock ? Math.PI * 0.92 : Math.PI * 0.49;
+    this.controls.maxPolarAngle = Math.PI - 0.14;
     this.worldEnv.setMarkersVisible(shot === "ui" || shot === "overview" || shot === "anomaly");
     const hideActors = shot === "seafloor" || shot === "buoy" || shot === "home-reef";
     this.hideCaptureActors = hideActors;
@@ -1410,6 +1481,12 @@ export class UnderwaterScene {
     } else if (shot === "map") {
       this.camera.position.set(0, 16, 28);
       this.controls.target.set(0, 2.2, -8);
+    } else if (shot === "depth-surface" || shot === "depth-mid" || shot === "depth-seabed" || shot === "orbit-depth" || shot === "camera-up" || shot === "camera-down") {
+      const band = depthBand(zone, this.carrier.position.x, this.carrier.position.z);
+      this.camera.position.copy(this.carrier.position).add(new THREE.Vector3(11.4, shot === "camera-down" ? 7.2 : shot === "camera-up" ? -4.6 : 4.8, 9.2));
+      this.controls.target.copy(this.carrier.position);
+      if (shot === "camera-up") this.controls.target.y = Math.min(band.ceiling, this.carrier.position.y + 6);
+      if (shot === "camera-down") this.controls.target.y = Math.max(band.floor, this.carrier.position.y - 6);
     } else if (shot === "ac6-compare") {
       this.showCompareCarriers();
       this.camera.fov = 48;
@@ -1438,7 +1515,7 @@ export class UnderwaterScene {
     } else {
       this.hideCompareCarriers();
       this.captureLock = false;
-      this.controls.maxPolarAngle = Math.PI * 0.49;
+      this.controls.maxPolarAngle = Math.PI - 0.14;
       this.hideCaptureActors = false;
       this.worldEnv.setMarkersVisible(true);
       this.carrier.visible = true;

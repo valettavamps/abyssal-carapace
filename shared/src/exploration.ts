@@ -1,5 +1,6 @@
+import { midDepthY, nearSeabedY } from "./depth.js";
 import { createRng } from "./rng.js";
-import { ZONES, landmarksForZone, type LandmarkDef, type Vec3 } from "./world.js";
+import { ZONES, distance, landmarksForZone, zoneById, type LandmarkDef, type Vec3 } from "./world.js";
 
 export type AnomalyKind = "uncharted_reef" | "sunken_wreck" | "hunting_pocket";
 
@@ -36,10 +37,15 @@ const KIND_CYCLE: AnomalyKind[] = ["uncharted_reef", "sunken_wreck", "hunting_po
 
 export function anomaliesForZone(zoneId: string): AnomalyDef[] {
   const zoneIndex = Math.max(0, ZONES.findIndex((zone) => zone.id === zoneId));
+  const zone = zoneById(zoneId);
   const rng = createRng(0xaC3_0001 + zoneIndex * 97);
-  return KIND_CYCLE.map((kind, i) => {
+  return KIND_CYCLE.map((kind) => {
     const angle = rng() * Math.PI * 2;
-    const radius = 14 + rng() * 16;
+    const radius = 12 + rng() * 10;
+    const x = Math.cos(angle) * radius;
+    const z = Math.sin(angle) * radius;
+    const y =
+      kind === "hunting_pocket" ? midDepthY(zone, x, z) : nearSeabedY(zone, x, z, kind === "sunken_wreck" ? 2.2 : 3.4);
     return {
       id: `${zoneId}-anomaly-${kind}`,
       zoneId,
@@ -50,11 +56,7 @@ export function anomaliesForZone(zoneId: string): AnomalyDef[] {
           : kind === "sunken_wreck"
             ? "Sunken Wreck"
             : "Hidden Hunting Pocket",
-      position: {
-        x: Math.cos(angle) * radius,
-        y: 2.6 + rng() * 1.4,
-        z: Math.sin(angle) * radius,
-      },
+      position: { x, y, z },
       dropsManual: kind === "sunken_wreck",
     };
   });
@@ -95,11 +97,15 @@ export function overviewWithDiscoveries(
   ];
 }
 
-export function sweepAnomalies(zoneId: string, scannerLaunched: boolean, scanRange = 999): string[] {
+export function sweepAnomalies(
+  zoneId: string,
+  scannerLaunched: boolean,
+  scanRange = 999,
+  origin: Vec3 = { x: 0, y: 0, z: 0 },
+): string[] {
   if (!scannerLaunched) throw new Error("Launch the Recon Scanner before sweeping");
-  const origin = { x: 0, y: 0, z: 0 };
   return anomaliesForZone(zoneId)
-    .filter((anomaly) => Math.hypot(anomaly.position.x - origin.x, anomaly.position.z - origin.z) <= scanRange + 8)
+    .filter((anomaly) => distance(anomaly.position, origin) <= scanRange + 12)
     .map((anomaly) => anomaly.id);
 }
 

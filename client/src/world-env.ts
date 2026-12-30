@@ -19,6 +19,8 @@ import {
   currentGate,
   landmarksForZone,
   zoneById,
+  seafloorHeight,
+  WATER_SURFACE_Y,
   type OverviewEntry,
   type OutpostStation,
   type QualityLevel,
@@ -86,7 +88,7 @@ const SCAN_ROCKS = [
   ["scan_boulder", "/models/rocks/scan_boulder.glb", "/models/rocks/scan_boulder_diff.jpg"],
   ["lambis_shell", "/models/rocks/lambis_shell.glb", "/models/rocks/lambis_shell_diff.jpg"],
 ] as const;
-export const WATER_SURFACE_Y = 7.05;
+export { WATER_SURFACE_Y, seafloorHeight };
 
 interface Proto {
   geometry: THREE.BufferGeometry;
@@ -464,12 +466,13 @@ export class WorldEnvironment {
     this.clearGroup(this.anomalies);
     const zone = zoneById(this.zoneId);
     for (const entry of this.discovered) {
-      const y = seafloorHeight(zone, entry.position.x, entry.position.z);
+      const floor = seafloorHeight(zone, entry.position.x, entry.position.z);
+      const y = Number.isFinite(entry.position.y) ? entry.position.y : floor;
       if (entry.kind === "sunken_wreck") {
-        this.placeNamed("wreck_site", entry.position.x, y + 0.1, entry.position.z, 3.6, 0.5, this.anomalies);
+        this.placeNamed("wreck_site", entry.position.x, Math.max(floor + 0.1, y - 1.2), entry.position.z, 3.6, 0.5, this.anomalies);
       } else if (entry.kind === "uncharted_reef") {
-        this.placeNamed("brain_coral", entry.position.x, y, entry.position.z, 3.2, 0.2, this.anomalies);
-        this.placeNamed("sea_fan", entry.position.x + 1.6, y, entry.position.z - 1.1, 2.4, 1.1, this.anomalies);
+        this.placeNamed("brain_coral", entry.position.x, Math.max(floor, y - 1.4), entry.position.z, 3.2, 0.2, this.anomalies);
+        this.placeNamed("sea_fan", entry.position.x + 1.6, Math.max(floor, y - 1.4), entry.position.z - 1.1, 2.4, 1.1, this.anomalies);
       } else {
         this.placeNamed("bommie_large", entry.position.x, y, entry.position.z, 2.8, 0.7, this.anomalies);
       }
@@ -500,7 +503,7 @@ export class WorldEnvironment {
         colors[i * 3 + 1] = 0.7 * ripple;
         colors[i * 3 + 2] = 0.5 * ripple;
       } else {
-        const depthTint = THREE.MathUtils.clamp((-y + 1.2) / 12, 0, 0.22);
+        const depthTint = THREE.MathUtils.clamp((WATER_SURFACE_Y - y) / Math.max(8, zone.depth), 0, 0.42);
         colors[i * 3] = (0.76 - depthTint * 0.14) * ripple;
         colors[i * 3 + 1] = (0.66 - depthTint * 0.08) * ripple;
         colors[i * 3 + 2] = (0.48 + depthTint * 0.03) * ripple;
@@ -1283,50 +1286,6 @@ export class WorldEnvironment {
   }
 }
 
-export function seafloorHeight(zone: ZoneDef, x: number, z: number): number {
-  const n = fbm(x * 0.038, z * 0.038);
-  const ripple = Math.sin(x * 0.42 + z * 0.16) * 0.16 + Math.sin(z * 0.55 + x * 0.08) * 0.09;
-  const shelf = Math.max(0, Math.sin(x * 0.07 + 1.2) * Math.cos(z * 0.06)) * 1.85;
-  let y = -1.85 - zone.depth * 0.012 + n * 1.45 + ripple * 1.45 + shelf * 0.95;
-  if (zone.beach) {
-    const span = Math.max(1, zone.beach.runwayStart.z - zone.beach.beach.z);
-    const along = THREE.MathUtils.clamp((zone.beach.runwayStart.z - z) / span, 0, 1);
-    y += along * along * 7.4;
-    const dx = x - zone.beach.beach.x;
-    const dz = z - zone.beach.beach.z;
-    const beach = Math.exp(-(dx * dx + dz * dz) / 78);
-    y += beach * 2.6;
-  }
-  if (zone.lagoon) {
-    const dx = x - zone.lagoon.center.x;
-    const dz = z - zone.lagoon.center.z;
-    const r = Math.hypot(dx, dz);
-    const bowl = Math.exp(-(r * r) / 420);
-    y -= bowl * 0.85;
-    const ridge = Math.exp(-((r - zone.lagoon.radius) ** 2) / 18);
-    const angle = Math.atan2(dx, dz);
-    let delta = angle - zone.lagoon.gapAngle;
-    while (delta > Math.PI) delta -= Math.PI * 2;
-    while (delta < -Math.PI) delta += Math.PI * 2;
-    const gap = Math.abs(delta) < zone.lagoon.gapHalfWidth ? 0.08 : 1;
-    y += ridge * 6.2 * gap;
-  }
-  if (zone.buoyStation) {
-    const dx = x - zone.buoyStation.position.x;
-    const dz = z - zone.buoyStation.position.z;
-    y -= Math.exp(-(dx * dx + dz * dz) / 48) * 2.4;
-  }
-  if (zone.band !== "sunlit_shallows") {
-    const drop = THREE.MathUtils.smoothstep(z, -8, 24);
-    y -= drop * (zone.band === "abyssal_dark_water" ? 11 : 6.5);
-    y -= Math.max(0, Math.hypot(x + 10, z - 8) < 11 ? 3.8 : 0);
-  } else if (zone.id === "sunlit-channel") {
-    const edge = THREE.MathUtils.smoothstep(z, 8, 28);
-    y -= edge * 3.4;
-  }
-  return y;
-}
-
 function buildOutpostMesh(station: OutpostStation, quality: QualityLevel): THREE.Group {
   const group = new THREE.Group();
   group.position.set(station.position.x, station.position.y, station.position.z);
@@ -1488,15 +1447,6 @@ function simplifyGeometry(source: THREE.BufferGeometry, ratio: number): THREE.Bu
   }
   geometry.computeVertexNormals();
   return geometry;
-}
-
-function fbm(x: number, z: number): number {
-  return hash(x, z) * 0.55 + hash(x * 2.1, z * 2.1) * 0.3 + hash(x * 4.3, z * 4.3) * 0.15;
-}
-
-function hash(x: number, z: number): number {
-  const n = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
-  return (n - Math.floor(n)) * 2 - 1;
 }
 
 function hashZone(id: string): number {

@@ -10,6 +10,8 @@ import {
   runAc3Fixture,
   snapshotPlayer,
   tickPlayer,
+  currentGate,
+  findCurrent,
 } from "../src/index.js";
 
 describe("AC-3 ocean world fixture", () => {
@@ -40,17 +42,18 @@ describe("AC-3 ocean world fixture", () => {
   it("keeps a current jump alive if a stale setPosition arrives", () => {
     let world = emptyWorldSocial();
     let player = createPlayer("jumper", 1000);
-    player = { ...player, position: { x: 0, y: 3.4, z: 28 } };
+    const homeGate = currentGate(findCurrent("home-reef", "sunlit-channel")!, "home-reef");
+    player = { ...player, position: { ...homeGate } };
     const jumped = applyWorldAction(player, world, { type: "jumpCurrent", toZoneId: "sunlit-channel" }, 1000);
     player = jumped.player;
     world = jumped.world;
     expect(player.nav.mode).toBe("jumping");
-    const stale = applyWorldAction(player, world, { type: "setPosition", position: { x: 0, y: 3.4, z: 28 } }, 1100);
+    const stale = applyWorldAction(player, world, { type: "setPosition", position: { ...homeGate } }, 1100);
     expect(stale.player.nav.mode).toBe("jumping");
     const arrived = tickPlayer(stale.player, stale.player.nav.jumpArriveAt ?? 20_000, world);
     expect(arrived.player.zoneId).toBe("sunlit-channel");
     let rapid = createPlayer("rapid-jump", 2000);
-    rapid = { ...rapid, position: { x: 0, y: 3.4, z: 28 } };
+    rapid = { ...rapid, position: { ...homeGate } };
     rapid = applyWorldAction(rapid, emptyWorldSocial(), { type: "jumpCurrent", toZoneId: "sunlit-channel" }, 2000).player;
     for (let i = 0; i < 8 && rapid.zoneId === "home-reef"; i++) {
       rapid = applyWorldAction(rapid, emptyWorldSocial(), { type: "tick", ticks: 2 }, 2000 + i * 16).player;
@@ -103,7 +106,13 @@ describe("AC-3 ocean world fixture", () => {
       mate = stepped.player;
       world = stepped.world;
     }
-    expect(Math.hypot(mate.position.x - bookmark.position.x, mate.position.z - bookmark.position.z)).toBeLessThan(10);
+    expect(
+      Math.hypot(
+        mate.position.x - bookmark.position.x,
+        mate.position.y - bookmark.position.y,
+        mate.position.z - bookmark.position.z,
+      ),
+    ).toBeLessThan(10);
   });
 
   it("treats a founder recreating the same guild as already joined", () => {

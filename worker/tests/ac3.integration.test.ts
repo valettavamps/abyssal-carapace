@@ -75,7 +75,13 @@ describe("AC-3 Worker + Durable Object exploration loop", () => {
       ({ body } = await act(mate, { type: "tick", ticks: 2 }));
     }
     const mateSnap = body as PlayerSnapshot;
-    expect(Math.hypot(mateSnap.position.x - guildBm.position.x, mateSnap.position.z - guildBm.position.z)).toBeLessThan(12);
+    expect(
+      Math.hypot(
+        mateSnap.position.x - guildBm.position.x,
+        mateSnap.position.y - guildBm.position.y,
+        mateSnap.position.z - guildBm.position.z,
+      ),
+    ).toBeLessThan(12);
   });
 
   it("logs a Shallows Warden response and zero Twilight/Abyssal interventions", async () => {

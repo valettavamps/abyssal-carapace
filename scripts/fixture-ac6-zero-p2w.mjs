@@ -86,13 +86,24 @@ function gate(log, step, result, extra = {}) {
   }
 }
 
+async function leaveHomeIfBeached(playerId) {
+  const state = (await api(`/api/player/${playerId}/state`)).body;
+  if (state.zoneId !== "home-reef" || state.position.z >= -30) return;
+  await must(playerId, { type: "undock" });
+  for (const id of ["home-reef-west", "home-reef-northwest", "home-reef-north", "home-reef-gap"]) {
+    await must(playerId, { type: "approach", targetId: id });
+    await must(playerId, { type: "tick", ticks: 10 });
+  }
+}
+
 async function travel(playerId, hops, log) {
   for (const hop of hops) {
+    await leaveHomeIfBeached(playerId);
     const state = (await api(`/api/player/${playerId}/state`)).body;
     const currentId = `current-${[state.zoneId, hop].sort().join("-")}`;
     const approach = await must(playerId, { type: "approach", targetId: currentTarget(state.zoneId, hop) });
     gate(log, `approach-${hop}`, approach);
-    await must(playerId, { type: "tick", ticks: 14 });
+    await must(playerId, { type: "tick", ticks: 20 });
     const jumped = await must(playerId, { type: "jumpCurrent", toZoneId: hop });
     gate(log, `jump-${hop}`, jumped, { currentId, speed: jumped.body.derived?.speed });
     await must(playerId, { type: "tick", ticks: 28 });
@@ -288,14 +299,15 @@ try {
   await api(`/api/player/${mate}/state`);
   gate(gates, "ac5-join-guild", await must(mate, { type: "joinGuild", guildId: `guild-${stamp}` }));
   for (const hop of ["sunlit-garden", "twilight-canyon", "abyss-trench"]) {
+    await leaveHomeIfBeached(guest);
     const state = (await api(`/api/player/${guest}/state`)).body;
     await must(guest, { type: "approach", targetId: currentTarget(state.zoneId, hop) });
-    await must(guest, { type: "tick", ticks: 14 });
+    await must(guest, { type: "tick", ticks: 20 });
     gate(gates, `ac3-jump-${hop}-abyss`, await must(guest, { type: "jumpCurrent", toZoneId: hop }));
     await must(guest, { type: "tick", ticks: 28 });
   }
   await must(guest, { type: "approach", targetId: "anchor-trench" });
-  await must(guest, { type: "tick", ticks: 16 });
+  await must(guest, { type: "tick", ticks: 28 });
   gate(gates, "ac5-deploy-outpost", await must(guest, { type: "deployOutpost", anchorId: "anchor-trench" }));
   gate(gates, "ac5-dock-outpost", await must(guest, { type: "dock" }));
 

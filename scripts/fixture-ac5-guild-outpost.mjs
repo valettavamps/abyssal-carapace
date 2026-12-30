@@ -56,7 +56,7 @@ async function travelAbyss(playerId) {
   await must(playerId, { type: "jumpCurrent", toZoneId: "abyss-trench" });
   await must(playerId, { type: "tick", ticks: 28 });
   await must(playerId, { type: "approach", targetId: "anchor-trench" });
-  await must(playerId, { type: "tick", ticks: 16 });
+  await must(playerId, { type: "tick", ticks: 28 });
   return (await api(`/api/player/${playerId}/state`)).body;
 }
 
@@ -130,11 +130,14 @@ try {
   const outsideDamage = (beforeOutside.outposts[0]?.hull ?? 0) - (afterOutside.outposts[0]?.hull ?? 0);
 
   await setClock(INSIDE);
-  await act(rival, { type: "lockTarget", targetId: station.id });
+  await must(rival, { type: "approach", targetId: station.id });
+  await must(rival, { type: "tick", ticks: 8 });
+  await must(rival, { type: "lockTarget", targetId: station.id });
+  await must(rival, { type: "fire", volley: "heavy" });
   for (let i = 0; i < 8; i++) {
     const world = (await api("/api/world/state")).body;
     if (!world.outposts?.length) break;
-    await act(rival, { type: "fire", volley: "standard" });
+    await must(rival, { type: "fire", volley: "standard" });
   }
   const destroyed = (await api("/api/world/state")).body;
   await setClock(null);

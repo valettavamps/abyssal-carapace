@@ -8,6 +8,7 @@ import {
   type LootItem,
 } from "./combat.js";
 import { validateClientPacket } from "./validate.js";
+import { coralNodePosition } from "./depth.js";
 import { currentGate, findCurrent, zoneById } from "./world.js";
 import { homeRespawnPoint } from "./home.js";
 import type { PlayerState } from "./types.js";
@@ -188,6 +189,7 @@ function act(player: PlayerState, world: WorldSocialState, action: Parameters<ty
 }
 
 function mineCargo(player: PlayerState, world: WorldSocialState, now: number) {
+  player = { ...player, position: { ...coralNodePosition(zoneById(player.zoneId)) } };
   let next = applyWorldAction(player, world, { type: "launchDrone", role: "miner" }, now);
   next = applyWorldAction(next.player, next.world, { type: "assignMiner" }, now);
   const mined = tickPlayer(next.player, now + 4000, next.world);
