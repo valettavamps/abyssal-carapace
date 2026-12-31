@@ -204,6 +204,10 @@ export class PlayerCarrierDO extends DurableObject<Env> {
     const playerId = (await this.ctx.storage.get<string>("player-id")) ?? "guest";
     const snapshot = await this.engine.snapshot(playerId);
     this.broadcast(snapshot);
+    if (this.liveSocketCount() === 0) {
+      await this.ctx.storage.deleteAlarm();
+      return;
+    }
     await this.ctx.storage.setAlarm(Date.now() + 1000);
   }
 
@@ -219,6 +223,11 @@ export class PlayerCarrierDO extends DurableObject<Env> {
     } catch {
       // already closed
     }
+    await this.stopAlarmIfIdle(ws);
+  }
+
+  override async webSocketError(ws: WebSocket): Promise<void> {
+    await this.stopAlarmIfIdle(ws);
   }
 
   private async acceptSocket(playerId: string): Promise<Response> {
@@ -229,10 +238,23 @@ export class PlayerCarrierDO extends DurableObject<Env> {
     server.serializeAttachment({ playerId });
     const snapshot = await this.engine.snapshot(playerId);
     server.send(JSON.stringify({ type: "snapshot", snapshot }));
-    if (!(await this.ctx.storage.getAlarm())) {
+    await this.ensureAlarm();
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  private liveSocketCount(except?: WebSocket): number {
+    return this.ctx.getWebSockets().filter((socket) => socket !== except).length;
+  }
+
+  private async ensureAlarm(): Promise<void> {
+    if ((await this.ctx.storage.getAlarm()) == null) {
       await this.ctx.storage.setAlarm(Date.now() + 1000);
     }
-    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  private async stopAlarmIfIdle(closing?: WebSocket): Promise<void> {
+    if (this.liveSocketCount(closing) > 0) return;
+    await this.ctx.storage.deleteAlarm();
   }
 
   private broadcast(snapshot: unknown): void {
