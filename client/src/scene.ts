@@ -15,6 +15,7 @@ import {
   MODEL_FILES,
   QUALITY_PRESETS,
   detectQuality,
+  qualityPresetsFor,
   resolveDroneGlow,
   resolveQuality,
   type CosmeticLoadout,
@@ -41,6 +42,8 @@ import {
   type CausticUniforms,
 } from "./atmosphere.js";
 import { REEF_MODEL_FILES, WATER_SURFACE_Y, WorldEnvironment, zoneFog } from "./world-env.js";
+import { detectPhoneLike } from "./phone.js";
+import type { TouchMove } from "./phone.js";
 
 const MODEL_BY_ROLE: Record<DroneRole, string> = {
   miner: "drone_shell_miner.glb",
@@ -144,6 +147,10 @@ export class UnderwaterScene {
   private quality: QualityLevel = "medium";
   private detectedQuality: QualityLevel = "medium";
   private preset: QualityPreset = QUALITY_PRESETS.medium;
+  private readonly phoneLike: boolean;
+  private touchMove: TouchMove = { x: 0, y: 0, climb: 0 };
+  private hemiLight: THREE.HemisphereLight | null = null;
+  private abyssFill: THREE.PointLight | null = null;
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
   private gtaoPass: GTAOPass | null = null;
@@ -183,6 +190,7 @@ export class UnderwaterScene {
   private frames = 0;
   private fpsAt = performance.now();
   private lastSnapshot: PlayerSnapshot | null = null;
+  private spawned = false;
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private waterPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.2);
@@ -197,10 +205,15 @@ export class UnderwaterScene {
   private readonly trailDir = new THREE.Vector3();
   private readonly trailView = new THREE.Vector3();
   private readonly upAxis = new THREE.Vector3(0, 1, 0);
+  private readonly steerForward = new THREE.Vector3();
+  private readonly steerRight = new THREE.Vector3();
+  private readonly steerMove = new THREE.Vector3();
+  private readonly destDelta = new THREE.Vector3();
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const graphics = probeGraphics();
     this.antialias = graphics.antialias;
+    this.phoneLike = detectPhoneLike();
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: this.antialias,
@@ -286,7 +299,7 @@ export class UnderwaterScene {
       return;
     }
     this.quality = level;
-    this.preset = QUALITY_PRESETS[level];
+    this.preset = qualityPresetsFor(this.phoneLike)[level];
     if (persist) localStorage.setItem(QUALITY_KEY, level);
     this.applyPixelRatio();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
@@ -300,7 +313,7 @@ export class UnderwaterScene {
     const fog = zoneFog(this.zoneId);
     this.scene.fog = new THREE.FogExp2(fog.color, level === "low" ? fog.density * 0.7 : fog.density);
     this.scene.background = new THREE.Color(fog.background);
-    this.worldEnv.setQuality(level);
+    this.worldEnv.setQuality(level, this.preset);
     this.renderer.toneMapping = level === "low" ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
     this.scene.environmentIntensity = level === "low" ? 0.34 : 0.44;
     this.keyLight.castShadow = this.preset.shadows;
@@ -328,6 +341,7 @@ export class UnderwaterScene {
       ray.visible = i < this.preset.godRays;
     });
     this.setupComposer();
+    this.applyZoneMood();
   }
 
   async loadModels(): Promise<void> {
@@ -340,7 +354,7 @@ export class UnderwaterScene {
     const results = await Promise.all(loads);
     await this.worldEnv.load();
     for (const file of REEF_MODEL_FILES) this.loadedModels.add(file);
-    this.worldEnv.setQuality(this.quality);
+    this.worldEnv.setQuality(this.quality, this.preset);
     for (const [file, scene] of results) {
       this.cacheMaterials(scene);
       this.prepareMaterials(scene, file.startsWith("drone_shell_"));
@@ -400,13 +414,30 @@ export class UnderwaterScene {
       const fog = zoneFog(this.zoneId);
       this.scene.background = new THREE.Color(fog.background);
       this.scene.fog = new THREE.FogExp2(fog.color, this.quality === "low" ? fog.density * 0.7 : fog.density);
+      this.applyZoneMood();
     }
     this.worldEnv.setOverviewMarkers(snapshot.overview ?? []);
     this.worldEnv.setStationSkin(snapshot.cosmetics?.station?.color ?? null);
     this.worldEnv.setOutposts(snapshot.outposts ?? []);
     const serverDriven = snapshot.nav?.mode && snapshot.nav.mode !== "idle";
-    if (serverDriven || !this.destination) {
+    const localSteer =
+      this.keys.size > 0 ||
+      Math.abs(this.touchMove.x) > 0.08 ||
+      Math.abs(this.touchMove.y) > 0.08 ||
+      this.touchMove.climb !== 0;
+    const drift = Math.hypot(
+      this.carrier.position.x - snapshot.position.x,
+      this.carrier.position.y - snapshot.position.y,
+      this.carrier.position.z - snapshot.position.z,
+    );
+    if (serverDriven || !this.spawned) {
       this.carrier.position.set(snapshot.position.x, snapshot.position.y, snapshot.position.z);
+      this.spawned = true;
+    } else if (!this.destination && !localSteer && drift > 6) {
+      this.carrier.position.set(snapshot.position.x, snapshot.position.y, snapshot.position.z);
+    } else if (!this.destination && !localSteer && drift > 0.85) {
+      this.destDelta.set(snapshot.position.x, snapshot.position.y, snapshot.position.z);
+      this.carrier.position.lerp(this.destDelta, 0.18);
     }
     this.syncPods(snapshot.bays);
     this.applyCosmetics(snapshot.cosmetics);
@@ -601,7 +632,36 @@ export class UnderwaterScene {
     return detectQuality({
       renderer,
       hardwareConcurrency: navigator.hardwareConcurrency,
+      phoneLike: this.phoneLike,
     });
+  }
+
+  setTouchMove(move: TouchMove): void {
+    this.touchMove = move;
+  }
+
+  getTouchMove(): TouchMove {
+    return { ...this.touchMove };
+  }
+
+  isPhoneLike(): boolean {
+    return this.phoneLike;
+  }
+
+  private applyZoneMood(): void {
+    const abyss = zoneById(this.zoneId).band === "abyssal_dark_water";
+    document.body.classList.toggle("abyss-readable", abyss);
+    if (this.hemiLight) this.hemiLight.intensity = abyss ? 1.42 : 0.88;
+    this.scene.environmentIntensity = abyss ? (this.quality === "low" ? 0.52 : 0.66) : this.quality === "low" ? 0.34 : 0.44;
+    this.renderer.toneMappingExposure = abyss ? 1.28 : 1.04;
+    if (this.abyssFill) {
+      this.abyssFill.intensity = abyss ? 4.2 : 0;
+      this.abyssFill.distance = 78;
+      this.abyssFill.position.set(this.carrier.position.x + 0.4, this.carrier.position.y + 3.2, this.carrier.position.z + 1.2);
+    }
+    const fog = zoneFog(this.zoneId);
+    this.scene.background = new THREE.Color(fog.background);
+    this.scene.fog = new THREE.FogExp2(fog.color, this.quality === "low" ? fog.density * 0.72 : fog.density);
   }
 
   private setupComposer(): void {
@@ -1014,20 +1074,25 @@ export class UnderwaterScene {
   private steer(dt: number): void {
     if (this.lastSnapshot?.nav?.mode && this.lastSnapshot.nav.mode !== "idle") return;
     const speed = this.getCarrierSpeed();
-    const forward = new THREE.Vector3();
+    const forward = this.steerForward;
     this.camera.getWorldDirection(forward);
     if (forward.lengthSq() < 1e-6) forward.set(0, 0, 1);
     forward.normalize();
-    const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0));
+    const right = this.steerRight.crossVectors(forward, this.upAxis);
     if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
     right.normalize();
-    const move = new THREE.Vector3();
+    const move = this.steerMove.set(0, 0, 0);
     if (this.keys.has("w") || this.keys.has("arrowup")) move.add(forward);
     if (this.keys.has("s") || this.keys.has("arrowdown")) move.sub(forward);
     if (this.keys.has("a") || this.keys.has("arrowleft")) move.sub(right);
     if (this.keys.has("d") || this.keys.has("arrowright")) move.add(right);
     if (this.keys.has(" ") || this.keys.has("r")) move.y += 1;
     if (this.keys.has("c") || this.keys.has("f")) move.y -= 1;
+    if (Math.abs(this.touchMove.x) > 0.08 || Math.abs(this.touchMove.y) > 0.08) {
+      move.addScaledVector(right, this.touchMove.x);
+      move.addScaledVector(forward, this.touchMove.y);
+    }
+    if (this.touchMove.climb) move.y += this.touchMove.climb;
     const previous = {
       x: this.carrier.position.x,
       y: this.carrier.position.y,
@@ -1038,7 +1103,7 @@ export class UnderwaterScene {
       this.carrier.position.add(move);
       this.destination = null;
     } else if (this.destination) {
-      const delta = this.destination.clone().sub(this.carrier.position);
+      const delta = this.destDelta.copy(this.destination).sub(this.carrier.position);
       const dist = delta.length();
       if (dist < 0.35) this.destination = null;
       else this.carrier.position.add(delta.normalize().multiplyScalar(Math.min(dist, speed * dt)));
@@ -1204,6 +1269,9 @@ export class UnderwaterScene {
     }
     this.snow.position.y = (t * 0.12) % 2.4;
     this.snow.rotation.y = t * 0.015;
+    if (this.abyssFill && this.abyssFill.intensity > 0) {
+      this.abyssFill.position.set(this.carrier.position.x + 0.4, this.carrier.position.y + 3.2, this.carrier.position.z + 1.2);
+    }
     this.worldEnv.update(t, this.camera);
     this.current.rotation.z = Math.sin(t * 0.2) * 0.04;
     (this.current.material as THREE.MeshLambertMaterial).emissiveIntensity = 0.85 + Math.sin(t * 1.8) * 0.18;
@@ -1233,7 +1301,10 @@ export class UnderwaterScene {
   }
 
   private buildLights(): THREE.DirectionalLight {
-    this.scene.add(new THREE.HemisphereLight(0x7eb8c4, 0x3a3224, 0.88));
+    this.hemiLight = new THREE.HemisphereLight(0x7eb8c4, 0x3a3224, 0.88);
+    this.scene.add(this.hemiLight);
+    this.abyssFill = new THREE.PointLight(0x9ad8e4, 0, 78, 1.35);
+    this.scene.add(this.abyssFill);
     const key = new THREE.DirectionalLight(0xe4f4f6, 1.12);
     key.position.set(-10, 26, 12);
     key.castShadow = false;

@@ -221,10 +221,10 @@ export class WorldEnvironment {
     this.rebuild();
   }
 
-  setQuality(level: QualityLevel): void {
-    if (this.quality === level && this.floor) return;
+  setQuality(level: QualityLevel, preset: QualityPreset = QUALITY_PRESETS[level]): void {
+    if (this.quality === level && this.floor && this.preset === preset) return;
     this.quality = level;
-    this.preset = QUALITY_PRESETS[level];
+    this.preset = preset;
     if (!this.mapsReady()) return;
     this.rebuild();
   }
@@ -549,9 +549,9 @@ export class WorldEnvironment {
       depthWrite: false,
       fog: false,
       uniforms: {
-        uTop: { value: new THREE.Color(deep ? 0x03141c : 0x0a3c4c) },
-        uHorizon: { value: new THREE.Color(deep ? zone.fogColor : 0x0a3a4a) },
-        uFloor: { value: new THREE.Color(deep ? zone.waterColor : 0x052430) },
+        uTop: { value: new THREE.Color(deep ? (zone.band === "abyssal_dark_water" ? 0x0c2834 : 0x03141c) : 0x0a3c4c) },
+        uHorizon: { value: new THREE.Color(deep ? (zone.band === "abyssal_dark_water" ? 0x143848 : zone.fogColor) : 0x0a3a4a) },
+        uFloor: { value: new THREE.Color(deep ? (zone.band === "abyssal_dark_water" ? 0x0c2430 : zone.waterColor) : 0x052430) },
       },
       vertexShader: `
         varying vec3 vDir;
@@ -1487,9 +1487,27 @@ function makeEggTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+function liftChannel(value: number, floor: number): number {
+  return Math.max(value, floor);
+}
+
+function liftDarkColor(hex: number, floorHex: number): number {
+  const r = liftChannel((hex >> 16) & 255, (floorHex >> 16) & 255);
+  const g = liftChannel((hex >> 8) & 255, (floorHex >> 8) & 255);
+  const b = liftChannel(hex & 255, floorHex & 255);
+  return (r << 16) | (g << 8) | b;
+}
+
 export function zoneFog(zoneId: string): { color: number; density: number; background: number } {
   const zone = zoneById(zoneId);
-  return { color: zone.fogColor, density: zone.fogDensity, background: zone.waterColor };
+  if (zone.band !== "abyssal_dark_water") {
+    return { color: zone.fogColor, density: zone.fogDensity, background: zone.waterColor };
+  }
+  return {
+    color: liftDarkColor(zone.fogColor, 0x143848),
+    density: Math.min(zone.fogDensity, 0.016),
+    background: liftDarkColor(zone.waterColor, 0x0c2430),
+  };
 }
 
 export { ZONES };
