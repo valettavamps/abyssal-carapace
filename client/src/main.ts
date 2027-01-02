@@ -10,6 +10,7 @@ import { loadAudioSettings, type AudioSettings } from "./audio-settings.js";
 import type { AudioDebugState } from "./audio.js";
 import type { OwnedNftView } from "./ui.js";
 import type { GameAction, PlayerSnapshot, QualityLevel } from "@abyssal/shared";
+import { applyPhoneShell, detectPhoneLike, mountPhoneControls, resolveHudLayout } from "./phone.js";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#viewport")!;
 const hud = document.querySelector<HTMLElement>("#hud-stats")!;
@@ -38,6 +39,9 @@ window.addEventListener("error", (e) => consoleErrors.push(e.message));
 window.addEventListener("unhandledrejection", (e) => consoleErrors.push(String(e.reason)));
 
 const playerId = getOrCreatePlayerId();
+const phoneLike = detectPhoneLike();
+const hudLayout = resolveHudLayout();
+applyPhoneShell(phoneLike, hudLayout);
 const scene = new UnderwaterScene(canvas);
 const selected = { a: "", b: "" };
 let snapshot: PlayerSnapshot | null = null;
@@ -288,6 +292,17 @@ qualityToggle.querySelectorAll<HTMLButtonElement>("[data-quality]").forEach((btn
 async function boot(): Promise<void> {
   status.textContent = "Loading Coratide waters and .glb roster…";
   mountAudioSettings(audioSettings);
+  if (phoneLike) {
+    mountPhoneControls({
+      onMove: (move) => scene.setTouchMove(move),
+      onMenu: () => undefined,
+      onLock: () => {
+        const nearest = snapshot?.nearby?.[0]?.id;
+        if (nearest) void act({ type: "lockTarget", targetId: nearest });
+      },
+      onFire: () => void act({ type: "fire", volley: "standard" }),
+    });
+  }
   void audioApi().then((mod) => mod.bindAudioUnlock(window));
   scene.onContextLandmark = openMenu;
   await scene.loadModels();
@@ -380,6 +395,11 @@ declare global {
       openMenu: (landmarkId: string, x: number, y: number) => void;
       getWorldModels: () => string[];
       getWallet: () => WalletUiState;
+      getTouchMove: () => { x: number; y: number; climb: number };
+      setTouchMove: (move: { x: number; y: number; climb: number }) => void;
+      isPhoneLike: () => boolean;
+      getHudLayout: () => string;
+      getCarrierPosition: () => { x: number; y: number; z: number };
     };
   }
 }
@@ -435,4 +455,9 @@ window.__ABYSSAL__ = {
       openMenu,
       getWorldModels: () => scene.loadedWorldModels(),
       getWallet: () => walletUi,
+      getTouchMove: () => scene.getTouchMove(),
+      setTouchMove: (move) => scene.setTouchMove(move),
+      isPhoneLike: () => phoneLike,
+      getHudLayout: () => document.body.dataset.hud ?? "desktop",
+      getCarrierPosition: () => scene.carrierPosition(),
     };

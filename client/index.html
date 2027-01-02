@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="description" content="Coratide — a sunlit shallows carrier, drone wing, and hatchery." />
     <title>Coratide</title>
     <link rel="icon" href="data:," />
@@ -28,6 +28,32 @@
       <aside id="right-panel" class="panel"></aside>
       <aside id="zone-map" class="panel map-panel"></aside>
       <div id="context-menu" class="context-menu"></div>
+      <div id="phone-chrome" class="phone-chrome" hidden>
+        <button id="phone-menu" type="button" aria-expanded="false">Menu</button>
+        <div id="touch-stick" class="touch-stick" aria-label="Steer joystick">
+          <span class="stick-label">Steer</span>
+          <span id="touch-thumb" class="stick-thumb"></span>
+        </div>
+        <div id="touch-depth" class="touch-depth">
+          <button id="touch-climb" type="button">Climb</button>
+          <button id="touch-dive" type="button">Dive</button>
+        </div>
+        <div id="touch-actions" class="touch-actions">
+          <button id="touch-lock" type="button">Lock</button>
+          <button id="touch-fire" type="button">Fire</button>
+        </div>
+        <div id="phone-menu-sheet" class="phone-menu-sheet">
+          <div class="phone-menu-bar">
+            <strong>Ship panels</strong>
+            <span class="phone-menu-tabs">
+              <button type="button" data-phone-tab="left">Combat</button>
+              <button type="button" data-phone-tab="right">Hatchery</button>
+              <button type="button" data-phone-tab="map">Map</button>
+            </span>
+            <button id="phone-menu-close" type="button">Close</button>
+          </div>
+        </div>
+      </div>
       <footer id="status-bar">Connecting to carrier link…</footer>
     </div>
     <script type="module" src="/src/main.ts"></script>

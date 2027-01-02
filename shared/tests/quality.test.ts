@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { QUALITY_PRESETS, antialiasForRenderer, detectQuality, resolveQuality } from "../src/index.js";
+import {
+  PHONE_QUALITY_PRESETS,
+  QUALITY_PRESETS,
+  antialiasForRenderer,
+  detectQuality,
+  isPhoneLikeDevice,
+  qualityPresetsFor,
+  resolveQuality,
+} from "../src/index.js";
 
 describe("graphics quality presets and auto-detect", () => {
   it("defines Low / Medium / High with increasing visual cost", () => {
@@ -42,5 +50,26 @@ describe("graphics quality presets and auto-detect", () => {
     expect(antialiasForRenderer("ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)")).toBe(true);
     expect(antialiasForRenderer("Microsoft Basic Render Driver")).toBe(false);
     expect(antialiasForRenderer("ANGLE (NVIDIA, NVIDIA GeForce RTX 3080)", { majorPerformanceCaveat: true })).toBe(false);
+  });
+
+  it("defaults phones to Low and still honors a saved quality choice", () => {
+    expect(isPhoneLikeDevice({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", width: 390, height: 844 })).toBe(true);
+    expect(isPhoneLikeDevice({ userAgent: "Mozilla/5.0 (Linux; Android 14)", maxTouchPoints: 5, width: 412, height: 915 })).toBe(true);
+    expect(isPhoneLikeDevice({ userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", maxTouchPoints: 0, width: 1440, height: 900 })).toBe(false);
+    expect(isPhoneLikeDevice({ forcePhone: true })).toBe(true);
+    expect(detectQuality({ phoneLike: true, hardwareConcurrency: 8, renderer: "Apple GPU", probeFps: 60 })).toBe("low");
+    expect(resolveQuality("medium", "low")).toBe("medium");
+    expect(resolveQuality(null, detectQuality({ phoneLike: true }))).toBe("low");
+  });
+
+  it("caps phone High below desktop High so AO, bloom, and 2x pixel ratio stay off", () => {
+    const phoneHigh = qualityPresetsFor(true).high;
+    expect(phoneHigh.ambientOcclusion).toBe(false);
+    expect(phoneHigh.bloom).toBe(false);
+    expect(phoneHigh.pixelRatioCap).toBeLessThanOrEqual(1.25);
+    expect(phoneHigh.shadowMapSize).toBeLessThan(QUALITY_PRESETS.high.shadowMapSize);
+    expect(phoneHigh.coralInstances).toBeLessThan(QUALITY_PRESETS.high.coralInstances);
+    expect(PHONE_QUALITY_PRESETS.low.pixelRatioCap).toBe(QUALITY_PRESETS.low.pixelRatioCap);
+    expect(qualityPresetsFor(false).high.ambientOcclusion).toBe(true);
   });
 });

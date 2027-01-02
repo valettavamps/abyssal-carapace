@@ -85,7 +85,52 @@ export interface QualityDetectInput {
   renderer?: string;
   hardwareConcurrency?: number;
   probeFps?: number;
+  phoneLike?: boolean;
 }
+
+export interface PhoneLikeInput {
+  userAgent?: string;
+  maxTouchPoints?: number;
+  coarsePointer?: boolean;
+  width?: number;
+  height?: number;
+  forcePhone?: boolean;
+}
+
+/** Phone High keeps the High label but uses settings a phone can actually run. */
+export const PHONE_QUALITY_PRESETS: Record<QualityLevel, QualityPreset> = {
+  low: { ...QUALITY_PRESETS.low },
+  medium: {
+    ...QUALITY_PRESETS.medium,
+    pixelRatioCap: 1.15,
+    shadowMapSize: 512,
+    bloom: false,
+    caustics: false,
+    clearcoat: false,
+    marineSnow: 120,
+    bubbleParticles: 24,
+    godRays: 2,
+    coralInstances: 28,
+    kelpInstances: 12,
+    seafloorSegments: 64,
+  },
+  high: {
+    ...QUALITY_PRESETS.high,
+    pixelRatioCap: 1.25,
+    shadowMapSize: 1024,
+    bloom: false,
+    ambientOcclusion: false,
+    caustics: false,
+    clearcoat: false,
+    marineSnow: 160,
+    trailSegments: 12,
+    bubbleParticles: 32,
+    godRays: 2,
+    coralInstances: 32,
+    kelpInstances: 14,
+    seafloorSegments: 72,
+  },
+};
 
 export function isQualityLevel(value: string | null | undefined): value is QualityLevel {
   return value === "low" || value === "medium" || value === "high";
@@ -110,11 +155,30 @@ export function antialiasForRenderer(
   return !isSoftwareRenderer(renderer);
 }
 
+export function isPhoneLikeDevice(input: PhoneLikeInput = {}): boolean {
+  if (input.forcePhone) return true;
+  const ua = input.userAgent ?? "";
+  const mobileUa = /Android|iPhone|iPod|Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+  const tabletUa = /iPad|Tablet/i.test(ua);
+  const touch = (input.maxTouchPoints ?? 0) > 0 || Boolean(input.coarsePointer);
+  const shortSide = Math.min(input.width ?? 0, input.height ?? 0);
+  const longSide = Math.max(input.width ?? 0, input.height ?? 0);
+  const compact = shortSide > 0 && (shortSide <= 500 || longSide <= 950);
+  if (mobileUa) return true;
+  if (tabletUa && touch) return true;
+  return Boolean(touch && compact);
+}
+
+export function qualityPresetsFor(phoneLike: boolean): Record<QualityLevel, QualityPreset> {
+  return phoneLike ? PHONE_QUALITY_PRESETS : QUALITY_PRESETS;
+}
+
 export function detectQuality(input: QualityDetectInput = {}): QualityLevel {
   const renderer = (input.renderer ?? "").toLowerCase();
   const cores = input.hardwareConcurrency ?? 0;
   const fps = input.probeFps;
 
+  if (input.phoneLike) return "low";
   if (isSoftwareRenderer(input.renderer)) {
     return "low";
   }
